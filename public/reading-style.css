@@ -1,0 +1,7 @@
+/* Load after style.css: role reading is typography, never a content rewrite. */
+.message.assistant .message-content[data-mj-reading]{font-weight:400}
+.message.assistant .message-content[data-mj-reading] .mj-reading-prose{font-weight:550;color:inherit}
+.message.assistant .message-content[data-mj-reading] .mj-reading-parenthetical{font-weight:400;font-style:normal;color:var(--reading-parenthetical,#68726d)}
+/* Retire the prior quotation/speaker/action hierarchy if old DOM is present. */
+.message.assistant .message-content[data-mj-reading] :is(.mj-reading-action,.mj-reading-dialogue,.mj-reading-speaker,.mj-reading-narration){display:inline;margin:0;color:inherit;font-style:normal;font-weight:400}
+.message.assistant .message-content[data-mj-reading] .mj-reading-format-mark{font-size:inherit;letter-spacing:normal}

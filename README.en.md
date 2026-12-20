@@ -2,7 +2,7 @@
 
 **A desktop AI with character, memory, and the ability to get things done.**
 
-[中文](README.md) · [CI](https://github.com/aatymmsy/-/actions/workflows/ci.yml) · [Issues](https://github.com/aatymmsy/-/issues)
+[中文](README.md) · [CI](https://github.com/aatymmsy/Perch-Affective-agent-tools/actions/workflows/ci.yml) · [Issues](https://github.com/aatymmsy/Perch-Affective-agent-tools/issues)
 
 ![Perch](docs/assets/banner.svg)
 
@@ -14,12 +14,23 @@ Your model. Your records. Your choice of what the agent may do.
 
 *Actual application, isolated demonstration data and mock responses. No personal conversations or commercial-model benchmark results are shown.*
 
+## What's new in 0.3.0
+
+[Windows download](https://github.com/aatymmsy/Perch-Affective-agent-tools/releases/latest) · [Changelog](CHANGELOG.md)
+
+Install Node.js 24+, extract the archive, and run `栖.exe`. For upgrades, stop the old server and back up the entire `data/` directory. Place a copy in the new app directory. Keep the original backup for rollback.
+
+- Set one shared user profile and a separate reference image for each character. Images are optional, require a vision model and can be up to 10 MB each. The selected model receives applicable references with the conversation.
+- Import cards, world books and chat history. The active Tavern preset persists across slots and restarts.
+- Use the starter in a new conversation. Send an empty message to continue a chat. Edit messages, regenerate replies and revisit earlier branches.
+- Optional LAN sync includes progress, the user profile, matching character images and the active preset with compatible paired clients. Enable it only on a trusted network. Sync uses HTTP. This repository ships the desktop app only.
+
 ## Start in three commands
 
 Install [Node.js 24+](https://nodejs.org/), then:
 
 ```sh
-git clone https://github.com/aatymmsy/-.git perch
+git clone https://github.com/aatymmsy/Perch-Affective-agent-tools.git perch
 cd perch
 npm start
 ```
@@ -63,6 +74,7 @@ npm run check
 npm test
 npx playwright install chromium
 npm run test:ui
+npm run test:browser
 ```
 
 CI covers Windows/Linux backend tests, syntax and release checks, Chromium interaction tests, and Windows launcher compilation. Tests use temporary data and mock models. No API keys or paid requests are required.

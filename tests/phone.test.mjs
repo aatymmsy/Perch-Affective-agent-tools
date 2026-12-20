@@ -6,6 +6,10 @@ import { join } from 'node:path';
 import { Store } from '../src/store.mjs';
 import { SyncService } from '../src/sync.mjs';
 
+const mobileSave = (slotId,prompts={}) => ({slotId,data:{gameData:{version:'1.0.0',
+  characterStats:{affection:1},playerProgress:{coins:1},characterSystemData:{},timeSystem:{},inventory:{},shopSystem:{}},
+  prompts,diary:[]}});
+
 async function setup(t) {
   const root = mkdtempSync(join(tmpdir(), 'meiju-phone-test-')), store = new Store(root), slot = store.createSlot('电脑空间');
   const sync = new SyncService(store); await sync.start(0);
@@ -42,6 +46,44 @@ test('配对码过期、错误、重复使用均拒绝；已配对凭据重启�
   assert.equal((await api('/v1/slots', undefined, token)).status, 200);
   assert.equal((await api('/api/config', undefined, token)).status, 404);
   sync.revoke(deviceId); assert.equal((await api('/v1/slots', undefined, token)).status, 401);
+});
+test('本机酒馆槽不通过已配对设备发布，手机原槽仍可读取', async t => {
+  const { sync, store, api } = await setup(t);
+  const { token } = (await api('/v1/pair', { code: sync.info().pairingCode })).body;
+  const prompts = { 'meiju-tavern-card-v1': { data:{name:'南舟'} } };
+  const local = store.createSlot('本机角色', {localOnly:true, prompts});
+  const mobile = store.importSave(mobileSave(2,prompts));
+  const list = (await api('/v1/slots', undefined, token)).body;
+  assert.ok(list.some(row => row.id === mobile.id));
+  assert.ok(!list.some(row => row.id === local.id));
+  assert.equal((await api('/v1/slots/' + mobile.id, undefined, token)).status,200);
+  assert.equal((await api('/v1/slots/' + local.id, undefined, token)).status,404);
+  assert.equal((await api('/v1/slots/' + local.id, { baseRevision:local.revision,save:mobile.save }, token)).status,404);
+});
+test('0.3.27 手机不再拉取只有版本号的电脑日记和人设，同号上行后能接收聊天', async t => {
+  const {sync,store,api,slot}=await setup(t);
+  const {token}=(await api('/v1/pair',{code:sync.info().pairingCode})).body;
+  const pc=store.createSlot('私人角色',{prompts:{card:{data:{name:'桌面'}}}});
+  store.addDiary(slot.id,'桌面日记','fixture');
+  assert.deepEqual((await api('/v1/slots',undefined,token)).body,[]);
+  for (const entry of [store.get('slot',slot.id),pc]) {
+    assert.equal((await api('/v1/slots/'+entry.id,undefined,token)).status,404);
+    assert.equal((await api('/v1/slots/'+entry.id,{baseRevision:entry.revision,save:mobileSave(entry.phoneSlot)},token)).status,404);
+    assert.equal((await api('/v1/chat-history/'+entry.phoneSlot+'/'+entry.id+'?revision='+entry.revision,undefined,token)).status,409);
+  }
+  const body={save:mobileSave(2),remoteId:null,baseRevision:null};
+  const result=await api('/v1/reconcile/2',body,token);
+  assert.equal(result.status,200);
+  const {slotId,revision}=result.body;
+  const path='/v1/chat-history/2/'+slotId+'?revision='+revision;
+  const record={id:'mobile_123_real',slot:2,open:true,diarySaved:false,time:1000,count:1,messages:[{role:'user',text:'手机的消息'}]};
+  assert.deepEqual((await api(path,{record},token)).body,{changed:1});
+  assert.equal((await api(path,undefined,token)).body[0].id,record.id);
+  assert.equal((await api('/v1/reconcile/2',body,token)).status,409);
+  assert.equal(store.get('slot',slot.id).phoneSlot,1);
+  assert.equal(store.get('slot',pc.id).phoneSlot,null);
+  assert.equal((await api('/v1/slots/'+pc.id,undefined,token)).status,404);
+  assert.deepEqual((await api('/v1/slots',undefined,token)).body.map(s=>s.id),[slotId]);
 });
 test('手机传档保持原格式、备份和版本冲突；下载不修改电脑存档', async t => {
   const { sync, store, slot, root, api } = await setup(t);

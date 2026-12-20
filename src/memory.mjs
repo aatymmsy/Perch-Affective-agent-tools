@@ -1,13 +1,48 @@
 import { hash, id } from './store.mjs';
+import { isTurn } from './context.mjs';
 import '../public/sync-engine.js';
+import '../public/conversation-starter.js';
 const engine = globalThis.MeijuSyncEngine;
 
 const tokens = text => {
   const runs = String(text).normalize('NFKC').toLowerCase().match(/[a-z0-9_]+|[\u3400-\u9fff]+/g) || [];
   return [...new Set(runs.flatMap(s => /^[\u3400-\u9fff]+$/.test(s) ? s.length === 1 ? [s] : Array.from({ length: s.length - 1 }, (_, i) => s.slice(i, i + 2)) : [s]))];
 };
+function activeChatNotes(store, slotId, sessionId) {
+  const userName = store.get('slot', slotId)?.save.data.gameData.playerInfo?.name || '用户';
+  const notes = new Set();
+  let user = null, replies = [];
+  const collect = () => {
+    if (user === null || !replies.length) return;
+    for (const note of engine.chatNotes(user, replies.join(''), { userName })) notes.add(note.content);
+  };
+  for (const message of store.messages(sessionId)) {
+    if (isTurn(message)) {
+      collect();
+      const text = engine.chatText(message.content);
+      user = /^请结束本次会话，并以本会话人设指定的作者和视角生成一篇日记/.test(text) ? null :
+        message.content === globalThis.MeijuConversationStarter.request ? '' : message.content;
+      replies = [];
+    } else if (message.role === 'assistant' && !message.tool_calls?.length) replies.push(message.content || '');
+  }
+  collect();
+  return notes;
+}
+
+export function activeMemories(store, slotId) {
+  const chatNotes = new Map();
+  return store.list('memory').filter(row => {
+    if (row.slotId !== slotId) return false;
+    if (!row.sessionId || !row.sourceKey?.startsWith('chat:')) return true;
+    if (!chatNotes.has(row.sessionId)) chatNotes.set(row.sessionId,
+      store.hasChatBranches(row.sessionId) ? activeChatNotes(store, slotId, row.sessionId) : null);
+    const notes = chatNotes.get(row.sessionId);
+    return notes === null || notes.has(row.content);
+  });
+}
+
 export function searchMemories(store, slotId, query, limit = 8) {
-  const entries = store.list('memory').filter(m => m.slotId === slotId), terms = tokens(query);
+  const entries = activeMemories(store, slotId), terms = tokens(query);
   if (!terms.length) return [];
   const docs = entries.map(m => ({ m, terms: tokens(m.content) }));
   const frequency = new Map();

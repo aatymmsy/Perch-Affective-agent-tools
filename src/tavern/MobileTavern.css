@@ -1,0 +1,87 @@
+body.mj-mobile .mt-slot-tools {
+  display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;
+}
+body.mj-mobile #mj-drawer .mt-slot-tools button {
+  width:100%; min-height:44px; margin:0; padding:8px; border:1px solid var(--mj-border);
+  border-radius:8px; background:transparent; color:var(--mj-ink); font-size:14px;
+}
+body.mj-mobile #mj-drawer .mt-slot-tools #mj-card-import {
+  background:var(--mj-accent-soft); border-color:transparent; color:var(--mj-accent);
+}
+body.mj-legacy #chat-panel:has(#mj-legacy-presets) { flex-direction:column; }
+body.mj-legacy .chat-panel-top-buttons #mj-legacy-look,
+body.mj-legacy #mj-legacy-presets {
+  position:static; transform:none; box-shadow:none;
+  white-space:nowrap; border:0; border-radius:8px; padding:8px; color:#333; background:#eee; font:14px sans-serif;
+}
+body.mj-legacy .chat-panel-top-buttons:has(#mj-legacy-presets) { flex-wrap:wrap; gap:4px; }
+body.mj-legacy .chat-panel-top-buttons:has(#mj-legacy-presets) button { padding:8px; white-space:nowrap; }
+body.mj-legacy .chat-panel-top .chat-panel-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+body.mj-legacy #mj-legacy-presets[hidden] { display:none!important; }
+body.mj-legacy .mj-tavern {
+  --mj-surface:#18191a; --mj-surface-soft:#202123; --mj-surface-raised:#282a2b;
+  --mj-ink:#ebeae5; --mj-border:#3a3c3c; --mj-muted:#a4a49f; --mj-accent:#d5c296;
+  --mj-accent-ink:#241c0f; --mj-danger:#e9aaa6; color-scheme:dark;
+}
+body dialog.mj-tavern {
+  width:min(100vw,520px); max-width:none; height:min(100dvh,900px); max-height:100%;
+  margin:auto; border:0; padding:0; background:var(--mj-surface); color:var(--mj-ink);
+  text-align:left; font:400 15px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;
+  overflow:hidden; overscroll-behavior:contain; overflow-wrap:anywhere; user-select:text;
+}
+body dialog.mj-tavern[open] { display:flex; flex-direction:column; }
+body .mj-tavern::backdrop { background:#0008; }
+body .mj-tavern[aria-busy] { pointer-events:none; }
+body .mj-tavern, body .mj-tavern * { box-sizing:border-box; min-width:0; -webkit-tap-highlight-color:transparent; }
+body .mj-tavern [hidden], body .mj-tavern .mt-error:empty { display:none!important; }
+body .mj-tavern :is(button,select,input,textarea) {
+  font:inherit; color:inherit; border-radius:8px; border:0; background:none; margin:0; box-shadow:none;
+}
+body .mj-tavern :is(button,summary) { cursor:pointer; min-height:44px; padding:10px 0; }
+body .mj-tavern :is(select, input:not([type=checkbox]), textarea) {
+  background:var(--mj-surface-raised); padding:8px 12px; width:100%; min-height:44px; font-size:16px;
+}
+body .mj-tavern :is(select,input):not([type=checkbox]) { max-width:62%; text-overflow:ellipsis; }
+body .mj-tavern :is(input,textarea) { user-select:text; -webkit-user-select:text; }
+body .mj-tavern input[type=checkbox] { width:20px; height:20px; accent-color:var(--mj-accent); }
+body .mj-tavern :focus-visible { outline:2px solid var(--mj-accent); outline-offset:2px; }
+body .mj-tavern :is(header,footer,.mt-tools,.mt-field) { display:flex; gap:12px; align-items:center; }
+body .mj-tavern :is(header,footer) { flex:none; padding:8px 20px; }
+body .mj-tavern header {
+  padding-top:max(8px,env(safe-area-inset-top)); border-bottom:1px solid var(--mj-border);
+}
+body .mj-tavern footer {
+  padding-bottom:max(12px,env(safe-area-inset-bottom)); border-top:1px solid var(--mj-border);
+}
+body .mj-tavern header button { color:var(--mj-accent); min-width:44px; text-align:left; }
+body .mj-tavern :is(h2,h3,p) { margin:0; color:inherit; text-align:left; }
+body .mj-tavern h2 { font-size:18px; line-height:24px; font-weight:600; }
+body .mj-tavern h3 { font-size:16px; line-height:24px; font-weight:600; }
+body .mj-tavern :is(p,.mt-field span) { color:var(--mj-muted); font-size:14px; }
+body .mj-tavern .mt-body {
+  flex:1; min-height:0; overflow:auto; padding:20px; overscroll-behavior:contain; touch-action:pan-y;
+}
+body .mj-tavern :is(.mt-body,.mt-preview,.mt-content) { display:flex; flex-direction:column; gap:16px; }
+body .mj-tavern .mt-body > *, body .mj-tavern .mt-preview > * { flex:none; }
+body .mj-tavern .mt-field { justify-content:space-between; min-height:44px; }
+body .mj-tavern details { border-bottom:1px solid var(--mj-border); }
+body .mj-tavern summary { color:var(--mj-ink); }
+body .mj-tavern summary::marker { color:var(--mj-muted); }
+body .mj-tavern .mt-text, body .mj-tavern blockquote { white-space:pre-wrap; margin:0 0 12px; }
+body .mj-tavern blockquote {
+  border-left:2px solid var(--mj-accent); padding:4px 0 4px 16px; color:var(--mj-ink); line-height:1.8;
+}
+body .mj-tavern .mt-order { margin:8px 0 12px; }
+body .mj-tavern .mt-item { position:relative; }
+body .mj-tavern .mt-item > input { position:absolute; right:4px; top:12px; box-shadow:0 0 0 10px transparent; }
+body .mj-tavern .mt-item > details > summary { padding-right:40px; }
+body .mj-tavern .mt-item:has(> input:not(:checked)) summary { color:var(--mj-muted); }
+body .mj-tavern .mt-content { padding:8px 0 12px; gap:8px; }
+body .mj-tavern .mt-tools button, body .mj-tavern footer button { flex:1; }
+body .mj-tavern .mt-tools { gap:8px; }
+body .mj-tavern .mt-secondary { background:var(--mj-surface-raised); padding-inline:12px; }
+body .mj-tavern .mt-save { background:var(--mj-accent); color:var(--mj-accent-ink); font-weight:600; }
+body .mj-tavern .mt-sampling { display:grid; gap:8px; padding:8px 0 16px; }
+body .mj-tavern :is(.mt-danger,.mt-error) { color:var(--mj-danger); }
+body .mj-tavern > .mt-error { padding:8px 20px; }
+@media (min-width:560px) { body dialog.mj-tavern { border-radius:16px; height:min(90dvh,900px); } }

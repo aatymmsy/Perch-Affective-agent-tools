@@ -1,11 +1,15 @@
-export function validateImage(value) {
+export function decodeImage(value, maxMiB = 4) {
   if (typeof value !== 'string') throw new Error('图片应为 data URL');
   const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
   if (!match) throw new Error('图片仅支持 PNG、JPEG、WebP');
   const data = Buffer.from(match[2], 'base64');
-  if (!data.length || data.length > 4 * 1024 * 1024) throw new Error('每张图片应小于4 MiB');
+  if (!data.length || data.length > maxMiB * 1024 * 1024) throw new Error(`每张图片不能超过 ${maxMiB} MiB`);
   const valid = match[1] === 'png' ? data.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) : match[1] === 'jpeg' ? data[0] === 255 && data[1] === 216 && data[2] === 255 : data.toString('ascii',0,4) === 'RIFF' && data.toString('ascii',8,12) === 'WEBP';
   if (!valid) throw new Error('图片内容与格式不符');
+  return { mime: 'image/' + match[1], data };
+}
+export function validateImage(value) {
+  decodeImage(value);
   return value;
 }
 export function messageContent(text, images = []) {

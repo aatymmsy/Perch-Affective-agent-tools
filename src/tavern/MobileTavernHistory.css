@@ -1,0 +1,44 @@
+/* Match the conversation drawer and keep history selectable on a small WebView. */
+body.mj-mobile #mj-drawer #mj-tavern-import,
+body.mj-mobile #mj-diary #mj-archive-entry {
+  display:flex; align-items:center; justify-content:space-between; width:100%; min-height:48px; gap:12px;
+  background:var(--mj-surface-soft); color:var(--mj-ink); border:0; border-radius:8px;
+  padding:12px; margin:8px 0 0; font-size:15px; font-weight:500; line-height:1.5; font-family:inherit;
+}
+body.mj-mobile #mj-diary #mj-archive-entry { margin:0 0 20px; }
+body.mj-mobile :is(#mj-tavern-import, #mj-archive-entry) span {
+  font-size:13px; color:var(--mj-muted); font-weight:400; text-align:right;
+}
+body .mj-tavern .mh-card,body .mj-tavern .mh-line {
+  display:flex; justify-content:space-between; align-items:center; gap:12px;
+}
+body .mj-tavern .mh-card { flex-wrap:wrap; }
+body .mj-tavern .mh-card strong { font-size:18px; flex:1 1 45%; font-weight:600; }
+body .mj-tavern .mh-card button + button { width:100%; color:var(--mj-accent); }
+body .mj-tavern .mh-intro { display:grid; gap:12px; }
+body .mj-tavern .mh-intro p { padding-bottom:12px; }
+body .mj-tavern .mh-intro h3 { font-size:20px; }
+body .mj-tavern .mh-stats { background:var(--mj-surface-soft); border-radius:12px; padding:8px 16px; }
+body .mj-tavern .mh-line { min-height:36px; font-size:14px; color:var(--mj-muted); }
+body .mj-tavern .mh-line strong { color:var(--mj-ink); font-variant-numeric:tabular-nums; font-weight:500; text-align:right; }
+body .mj-tavern .mh-stats .mh-line:last-child strong { color:var(--mj-accent); }
+body .mj-tavern .mh-copy { padding:8px 0 16px; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.75;
+  user-select:text; -webkit-user-select:text; }
+body #mj-history-import :is(p, .mh-books):empty {display:none;}
+body #mj-history-import blockquote { margin-bottom:0; }
+body #mj-history-import details p { padding:12px 0; }
+body .mj-tavern button:disabled { opacity:.45; cursor:default; }
+body #mj-history-reader .mt-body { padding-top:0; }
+body .mj-tavern .mh-tabs { display:flex; position:sticky; top:0; z-index:1; background:var(--mj-surface);
+  border-bottom:1px solid var(--mj-border); }
+body .mj-tavern .mh-tabs button { flex:1; color:var(--mj-muted); padding:12px 0; border-radius:0;
+  font-size:14px; border-bottom:2px solid transparent; }
+body .mj-tavern .mh-tabs button[aria-pressed=true] { color:var(--mj-accent); border-color:currentColor; }
+body #mj-history-reader :is(input[type=search]) { max-width:100%; }
+body #mj-history-reader article { border-bottom:1px solid var(--mj-border); }
+body #mj-history-reader article + article { padding-top:12px; }
+body #mj-history-reader .mt-preview > article + article { padding-top:0; }
+body #mj-history-reader article h3 { font-size:14px; font-weight:500; color:var(--mj-accent); }
+body #mj-history-reader footer:empty { display:none; }
+body #mj-history-reader footer span { color:var(--mj-muted); font-variant-numeric:tabular-nums; font-size:13px; }
+body #mj-history-reader footer button { background:var(--mj-surface-raised); }

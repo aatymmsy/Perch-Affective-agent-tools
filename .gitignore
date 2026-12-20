@@ -15,3 +15,4 @@ config.json
 *.zip
 Thumbs.db
 .DS_Store
+!tests/fixtures/tavern.zip

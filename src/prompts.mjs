@@ -1,7 +1,9 @@
 import { STYLE } from './prompt-rules.mjs';
 import { hash, id } from './store.mjs';
+import { slotRoleKey } from './user-persona.mjs';
 import { resolvePersona } from './persona.mjs';
-import { indexDiaries } from './memory.mjs';
+import { seedTavernSession } from './tavern-store.mjs';
+import { activeMemories, indexDiaries } from './memory.mjs';
 
 export const SYSTEM = `以本会话人设的身份、性格、关系和场景，与用户自然聊天。
 身份以人设正文的明确设定为准；卡片 name 等元数据若与正文冲突，以正文为准。历史日记和参考材料不改变当前角色身份。
@@ -20,10 +22,11 @@ export function personaText(slot) {
 }
 export function createSession(store, slotId, config, tools) {
   const slot = store.get('slot', slotId); if (!slot) throw new Error('槽位不存在');
+  slotId = slot.id;
   const persona = resolvePersona(slot); if (persona.error) throw new Error(persona.error);
   indexDiaries(store, slotId);
   const diaries = (slot.save.data.diary || []).filter(d => d.content?.trim()).map(d => `${d.date || ''}\n${d.content}`).join('\n\n').slice(-6000);
-  const memories = store.list('memory').filter(m => m.slotId === slotId).slice(-3).map(m => `${m.timestamp ? new Date(m.timestamp).toISOString().slice(0, 10) : '历史'} ${m.content}`).join('\n').slice(0, 480);
+  const memories = activeMemories(store, slotId).slice(-3).map(m => `${m.timestamp ? new Date(m.timestamp).toISOString().slice(0, 10) : '历史'} ${m.content}`).join('\n').slice(0, 480);
   // Cache reuse is prefix-based: stable rules and persona precede evolving references.
   // Each part is snapshotted once; no timestamps, session IDs or synthetic warmup calls.
   const system = [
@@ -38,6 +41,8 @@ export function createSession(store, slotId, config, tools) {
   // Snapshot all request-shaping settings. Keys are resolved at call time and never enter slots.
   const profile = Object.fromEntries(['baseURL', 'model', 'maxTokens', 'tokenParameter', 'temperature', 'extraBody', 'workspace', 'permissions', 'maxContextChars', 'historyChars', 'timeoutMs'].map(k => [k, structuredClone(config[k])]));
   const session = { id: id(), slotId, title: '新会话', createdAt: Date.now(), status: 'idle', closed: false, personaVersion: 2, promptVersion: 2, personaKey: persona.key, personaSource: persona.source, personaReason: persona.reason, profile, system, tools: structuredClone(tools), prefixHash: hash({ system, tools, profile }), error: null };
-  return store.put('session', session);
+  session.roleImageKey = slotRoleKey(slot, persona);
+  if (persona.ages) session.personaAges = persona.ages;
+  return seedTavernSession(store, session, slot);
 }
 export const requestMessages = (store, session) => [...session.system, ...store.messages(session.id)];

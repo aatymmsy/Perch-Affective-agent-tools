@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from '../src/server.mjs';
-import { listModels } from '../src/provider.mjs';
+import { completion, listModels } from '../src/provider.mjs';
 import { normalizeBaseURL, inferProvider } from '../src/providers.mjs';
 
 async function endpoint(t, handler) {
@@ -13,6 +13,81 @@ async function endpoint(t, handler) {
   t.after(() => new Promise(r => server.close(r)));
   return `http://127.0.0.1:${server.address().port}`;
 }
+const modelTurnError = '[,[3,"Requests ending with a model turn are not supported.",[["type.googleapis.com/google.internal.alkali.applications.makersuite.v1.GeminiApiErrorDetails"]]]]';
+
+test('Gemini 中转忽略空内容时，续写、连续续写及后续消息均只发一次，原始空行不变', async t => {
+  const requests = [];
+  const baseURL = await endpoint(t, async (req, res) => {
+    let text = '';
+    for await (const chunk of req) text += chunk;
+    const body = JSON.parse(text);
+    requests.push(body);
+    const turns = body.messages.filter(row => row.role !== 'system' && row.content?.trim());
+    if (turns.at(-1)?.role === 'assistant') {
+      res.writeHead(400); res.end(modelTurnError); return;
+    }
+    res.end(JSON.stringify({choices:[{message:{content:'续写成功'}}]}));
+  });
+  const profile = {baseURL, model: 'pg-gemini-3.8-flash', maxTokens: 8192};
+  const messages = [{role:'system',content:'沿用当前人设。'}, {role:'user',content:'讲个故事。'},
+    {role:'assistant',content:'从前有一只小猫。'}, {role:'user',content:''}];
+  const send = () => completion(profile, '', messages);
+  assert.equal((await send()).message.content, '续写成功');
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0].messages.slice(0,-1), messages.slice(0,-1));
+  assert.equal(requests[0].messages.at(-1).role, 'user');
+  assert.match(requests[0].messages.at(-1).content, /续写/);
+  messages.push({role:'assistant',content:'它推开了门。'}, {role:'user',content:''});
+  await send();
+  assert.equal(requests.length, 2);
+  assert.ok(requests[1].messages.every(m => m.content.trim()));
+  assert.equal(requests[1].messages.at(-1).role, 'user');
+  messages.push({role:'assistant',content:'门外是花园。'}, {role:'user',content:'后来呢？'});
+  await send();
+  assert.equal(requests.length, 3);
+  assert.deepEqual(requests[2].messages.at(-1), messages.at(-1));
+  assert.equal(messages.filter(row => row.content === '').length, 2);
+});
+
+test('自定义模型名收到 model turn 400 时只兼容一次，无空输入不重发', async t => {
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_, opts) => {
+    requests.push(JSON.parse(opts.body).messages);
+    return new Response(modelTurnError, {status: 400});
+  });
+  const profile = {baseURL: 'https://fixture.invalid', model: 'custom-alias'};
+  const history = [{role:'assistant',content:'上一段。'}, {role:'user',content:''}];
+  await assert.rejects(completion(profile, '', history), /HTTP 400/);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].at(-1).content, '');
+  assert.match(requests[1].at(-1).content, /续写/);
+  await assert.rejects(completion(profile, '', [{role:'user',content:'普通消息'}]), /HTTP 400/);
+  assert.equal(requests.length, 3);
+});
+
+test('续写后正常发消息，网关拒绝历史空行时仅在请求副本移除，保留工具和新输入', async t => {
+  const requests = [];
+  const baseURL = await endpoint(t, async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const request = JSON.parse(body);
+    requests.push(request);
+    if (request.messages.some(row => row.content === '')) {
+      res.writeHead(400); res.end('messages.content must be non-empty'); return;
+    }
+    res.end(JSON.stringify({choices: [{ message: {content: '好的。'} }]}));
+  });
+  const messages = [{role: 'assistant', content: '开场'}, {role: 'user', content: ''},
+    {role: 'assistant', content: '后续'}, {role: 'user', content: '继续聊天'}];
+  const tools = [{type:'function', function:{name:'history_read'}}];
+  const result = await completion({model: 'fixture', baseURL}, '', messages, tools);
+  assert.equal(result.message.content, '好的。');
+  assert.equal(requests.length, 2);
+  assert.equal(messages[1].content, '');
+  assert.deepEqual(requests[1].messages, [messages[0], messages[2], messages[3]]);
+  assert.deepEqual(requests[1].tools, tools);
+});
+
 test('模型发现读取当前接口，携带 Key、去重排序并保留实际 ID', async t => {
   const base = await endpoint(t, (req, res) => {
     assert.equal(req.url, '/custom/v1/models'); assert.equal(req.method, 'GET'); assert.equal(req.headers.authorization, 'Bearer draft-test-key');

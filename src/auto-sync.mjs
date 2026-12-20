@@ -1,5 +1,5 @@
 import '../public/sync-engine.js';
-import { id, hasSaveFile, phoneSlotNumber, validateSave } from './store.mjs';
+import { id, hasSaveFile, validateSave } from './store.mjs';
 import { indexDiaries, saveMemory, forgetMemory } from './memory.mjs';
 const engine = globalThis.MeijuSyncEngine;
 
@@ -23,9 +23,7 @@ export function reconcile(store, number, body, deviceId) {
   if (!Number.isInteger(number) || number < 1 || number > 10) throw new Error('同步槽位号无效');
   if (body.save != null) { validateSave(body.save); if (body.save.slotId !== number || !hasSaveFile(body.save)) throw new Error('来源槽位号不匹配或为空'); }
   return store.transaction(() => {
-    const occupied = store.list('slot').filter(s => phoneSlotNumber(s) === number && hasSaveFile(s.save));
-    if (occupied.length > 1) throw new Error(`电脑槽位 ${number} 存在多个独立存档，已保留，需先在电脑区分槽位号`);
-    const old = occupied[0];
+    const { old, empty, local } = store.phoneSyncTarget(number);
     if (old ? body.remoteId !== old.id || body.baseRevision !== old.revision : body.remoteId != null || body.baseRevision != null) {
       const e = new Error('电脑存档在同步期间发生变化，请再次点击同步'); e.status = 409; throw e;
     }
@@ -36,7 +34,7 @@ export function reconcile(store, number, body, deviceId) {
     const changedPC = !old || engine.stable(engine.meaningful(old.save)) !== engine.stable(engine.meaningful(merged.save));
     let next = old;
     if (changedPC) {
-      const empty = !old && store.list('slot').find(s => phoneSlotNumber(s) === number && !hasSaveFile(s.save));
+      if (local) store.detachDesktopPlaceholder(local, body.save);
       if (old || empty) store.backup(old || empty, 'before-auto-sync');
       next = store.put('slot', { ...(old || empty || {}), id: old?.id || empty?.id || id(), phoneSlot: number, name: old?.name || empty?.name || `手机槽位 ${number}`, persona: old?.persona || '', personaKey: old?.personaKey || null,
         revision: id(), updatedAt: Date.now(), save: merged.save });

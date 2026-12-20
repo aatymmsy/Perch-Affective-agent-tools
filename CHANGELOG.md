@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 — 2026-12-16
+
+- Limit the starter to new chats and support empty sends for continuation, including Gemini-compatible endpoints.
+- Add shared user profiles, per-character reference images, persistent presets and paired LAN sync for these settings and chat history.
+- Bundle Tavern card, preset, history and world book support with the desktop app.
+- Add editable messages, alternate replies, recovery, temporary conversations, scene chat and work progress.
+- Summarize diaries in batches of 20, with separate usage accounting and manual catch-up.
+- Refresh the interface, reading styles, portable archive, and browser regression coverage.
+
 ## 0.2.0 — 2026-10-18
 
 - Introduce Perch, a standalone desktop AI companion and workspace.

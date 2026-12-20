@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../src/store.mjs';
@@ -48,9 +48,80 @@ test('每槽位 CAS、空槽补齐、同步前备份，错误槽位和并发旧�
   const same = reconcile(store, 5, { save: r.save, remoteId: s.id, baseRevision: r.revision }, 'phone'); assert.equal(same.changedPC, false); assert.equal(same.revision, r.revision);
 });
 test('重复编号的独立电脑存档不擅自选取；占位槽不会被当成有效存档', t => {
-  const { store } = setup(t); store.createSlot(); const s = store.importSave(fixture(1, []));
+  const { store } = setup(t); store.createSlot(); store.importSave(fixture(1, []));
+  const s = store.list('slot').find(s => s.phoneSlot === 1);
   assert.ok(reconcile(store, 1, { save: fixture(1, [diary('手机', 1)]), remoteId: s.id, baseRevision: s.revision }, 'phone'));
-  store.importSave(fixture(1, [])); assert.throws(() => reconcile(store, 1, { save: fixture(1, []) }, 'phone'), /多个独立存档/);
+  const legacy = store.createSlot(); store.put('slot', { ...legacy, phoneSlot: 1, save: fixture(1, []) });
+  assert.throws(() => reconcile(store, 1, { save: fixture(1, []) }, 'phone'), /多个独立存档/);
+});
+test('电脑占位已有日记和会话时，仅真实手机上行才解绑，保留原 UUID 和全部桌面内容', t => {
+  const {store,root}=setup(t);
+  const slot=store.createSlot('保留的电脑空间');
+  const session=createSession(store,slot.id,{},[]);
+  store.append(session.id,{role:'user',content:'只在电脑的内容'});
+  store.addDiary(slot.id,'电脑日记',session.id);
+  const original=store.get('slot',slot.id);
+  const backups=()=>readdirSync(join(root,'backups')).map(f=>JSON.parse(readFileSync(join(root,'backups',f),'utf8')))
+    .filter(x=>x.reason==='before-mobile-slot-detach');
+  assert.equal(reconcile(store,1,{},'phone').empty,true);
+  assert.throws(()=>reconcile(store,1,{save:original.save},'phone'),/完整的手机存档/);
+  const save=fixture(1,[diary('手机原日记',5)]);
+  assert.throws(()=>reconcile(store,1,{save,remoteId:slot.id,baseRevision:original.revision},'phone'),/发生变化/);
+  assert.deepEqual(store.get('slot',slot.id),original);
+  assert.equal(backups().length,0);
+  const body={save,remoteId:null,baseRevision:null};
+  const result=reconcile(store,1,body,'phone');
+  assert.notEqual(result.slotId,slot.id);
+  assert.equal(result.base,'phone');
+  assert.deepEqual(result.save.data.diary,save.data.diary);
+  assert.deepEqual(result.save.data.prompts,save.data.prompts);
+  const local=store.get('slot',slot.id);
+  assert.equal(local.phoneSlot,null);
+  assert.equal(local.save.slotId,null);
+  assert.deepEqual(local.save.data,original.save.data);
+  assert.equal(store.get('session',session.id).slotId,slot.id);
+  assert.equal(store.messages(session.id)[0].content,'只在电脑的内容');
+  assert.deepEqual(backups().map(b=>b.slot),[original]);
+  assert.throws(()=>reconcile(store,1,body,'other-phone'),/发生变化/);
+  assert.equal(store.list('slot').length,2);
+  assert.equal(reconcile(store,1,{save,remoteId:result.slotId,baseRevision:result.revision},'phone').changedPC,false);
+});
+
+test('占位解绑与首次补空槽在同一事务，忙碌、备份失败及重复编号均不覆盖', t => {
+  const {store}=setup(t);
+  const slot=store.createSlot('已有角色',{prompts:{card:{data:{name:'电脑角色'}}}});
+  const save=fixture(1,[]);
+  const session=createSession(store,slot.id,{},[]);
+  store.put('session',{...session,status:'running'});
+  assert.throws(()=>store.fillMissingPhoneSlot(1,save),/生成中/);
+  assert.throws(()=>reconcile(store,1,{save},'phone'),/生成中/);
+  store.put('session',session);
+  const backup=store.backup;
+  store.backup=()=>{throw new Error('备份失败');};
+  try { assert.throws(()=>store.fillMissingPhoneSlot(1,save),/备份失败/); }
+  finally { store.backup=backup; }
+  assert.deepEqual(store.list('slot'),[slot]);
+  const created=store.fillMissingPhoneSlot(1,save);
+  assert.ok(created.filled); assert.notEqual(created.slotId,slot.id);
+  assert.deepEqual(store.get('slot',slot.id).save.data,slot.save.data);
+  assert.equal(store.get('slot',slot.id).phoneSlot,null);
+  assert.equal(store.fillMissingPhoneSlot(1,save).filled,false);
+  store.put('slot',slot);
+  assert.throws(()=>store.fillMissingPhoneSlot(1,save),/多个独立存档/);
+  assert.throws(()=>reconcile(store,1,{save},'phone'),/多个独立存档/);
+});
+
+test('空白电脑占位沿用 UUID，已有聊天原文或覆盖人设的空间各自保留', t => {
+  const {store}=setup(t);
+  const empty=store.createSlot(), chat=store.createSlot(), persona=store.createSlot();
+  createSession(store,empty.id,{},[]);
+  const conversation=createSession(store,chat.id,{},[]);
+  store.append(conversation.id,{role:'user',content:'聊天'});
+  store.updatePersona(persona.id,'我在电脑编辑的人设');
+  assert.equal(reconcile(store,1,{save:fixture(1,[])},'phone').slotId,empty.id);
+  assert.notEqual(reconcile(store,2,{save:fixture(2,[])},'phone').slotId,chat.id);
+  assert.notEqual(reconcile(store,3,{save:fixture(3,[])},'phone').slotId,persona.id);
+  assert.equal(store.get('slot',persona.id).persona,'我在电脑编辑的人设');
 });
 test('事实/事件记忆双向同步，忘记标记优先，旧副本不能复活；原会话前缀固定', t => {
   const { store } = setup(t), s = store.importSave(fixture(5, []));

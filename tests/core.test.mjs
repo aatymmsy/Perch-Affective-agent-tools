@@ -23,7 +23,7 @@ function setup(t) {
 const reply = (content, finish = 'stop', cached = 800) => ({ message: { content }, finish, usage: normalizeUsage({ prompt_tokens: 1000, completion_tokens: 10, prompt_tokens_details: { cached_tokens: cached } }) });
 const call = (name, args, key = 'call-1') => ({ id: key, type: 'function', function: { name, arguments: JSON.stringify(args) } });
 
-test('主动开聊使用当前人设和历史，不夹带草稿图片，失败重试不重复开场', async t => {
+test('只有空会话可主动开聊，不夹带草稿图片，失败重试不重复开场', async t => {
   const { store, session } = setup(t), requests = [];
   let fail = true;
   const agent = new Agent(store, () => '', async (p, k, messages) => {
@@ -41,9 +41,10 @@ test('主动开聊使用当前人设和历史，不夹带草稿图片，失败�
   assert.equal(store.messages(session.id).filter(m => m.role === 'user').length, 1);
   assert.equal(store.list('memory').length, 0);
   await agent.run(session.id, '我喜欢喜剧');
-  await agent.run(session.id, undefined, () => {}, { firstSpeak: true });
-  assert.ok(requests.at(-1).some(m => m.content === '我喜欢喜剧'));
-  assert.equal(requests.at(-1).at(-1).content, request);
+  const previous = store.messages(session.id);
+  await assert.rejects(agent.run(session.id, undefined, () => {}, { firstSpeak: true }), /已有聊天内容/);
+  assert.equal(requests.length, 3);
+  assert.deepEqual(store.messages(session.id), previous);
   assert.equal(store.get('session', session.id).closed, false);
 });
 
@@ -73,12 +74,14 @@ test('手机 JSON 无损导入导出，原字段和空日记保留，替换先�
   const { store, root, slot } = setup(t), save = fixture();
   const imported = store.importSave(save);
   assert.deepEqual(store.get('slot', imported.id).save, save);
-  store.importSave(save, slot.id);
+  const updated = { ...save, timestamp: 124 };
+  store.importSave(updated, imported.id);
   assert.equal(readdirSync(join(root, 'backups')).length, 1);
   const backup = JSON.parse(readFileSync(join(root, 'backups', readdirSync(join(root, 'backups'))[0])));
-  assert.deepEqual(backup.slot.save, slot.save);
-  assert.throws(() => store.importSave({ data: { diary: [] } }, slot.id));
-  assert.deepEqual(store.get('slot', slot.id).save, save);
+  assert.deepEqual(backup.slot.save, save);
+  assert.throws(() => store.importSave({ data: { diary: [] } }, imported.id));
+  assert.deepEqual(store.get('slot', imported.id).save, updated);
+  assert.deepEqual(store.get('slot', slot.id).save, slot.save);
 });
 test('会话人设、工具、参数和参考日记是快照，重启后请求前缀一致', async t => {
   const { store, slot, profile, session, root } = setup(t);

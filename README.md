@@ -1,13 +1,13 @@
 <p align="center"><img src="docs/assets/banner.svg" alt="栖 Perch — 让对话有归处，让想法有下文" width="100%"></p>
 
 <p align="center">
-  <a href="https://github.com/aatymmsy/-/actions/workflows/ci.yml"><img src="https://github.com/aatymmsy/-/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/aatymmsy/Perch-Affective-agent-tools/actions/workflows/ci.yml"><img src="https://github.com/aatymmsy/Perch-Affective-agent-tools/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Node.js-24%2B-2c6253" alt="Node.js 24+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MPL--2.0-78817b" alt="MPL-2.0"></a>
   <img src="https://img.shields.io/badge/runtime_dependencies-0-2c6253" alt="零运行时 npm 依赖">
 </p>
 
-<p align="center"><b>一个有性格、记得住、能做事的桌面 AI。</b><br>中文 · <a href="README.en.md">English</a> · <a href="#三分钟开始">快速开始</a> · <a href="https://github.com/aatymmsy/-/issues">反馈与想法</a></p>
+<p align="center"><b>一个有性格、记得住、能做事的桌面 AI。</b><br>中文 · <a href="README.en.md">English</a> · <a href="#三分钟开始">快速开始</a> · <a href="https://github.com/aatymmsy/Perch-Affective-agent-tools/issues">反馈与想法</a></p>
 
 栖（Perch）给 AI 一个安静的桌面空间。你可以定义它的性格，聊今天的小事，让它记住重要的约定，也可以把整理文件、编写内容和运行命令交给它。聊天、记忆、日记和工作都在同一个界面里。
 
@@ -17,11 +17,22 @@
 
 <sub>真实应用界面，使用独立演示数据和模拟回复；截图中的内容不代表商业模型实测，也不包含个人记录。</sub>
 
+## 0.3.0 更新
+
+[下载 Windows 便携包](https://github.com/aatymmsy/Perch-Affective-agent-tools/releases/latest) · [更新记录](CHANGELOG.md)
+
+Windows 用户先安装 [Node.js 24 或更新版本](https://nodejs.org/)，再解压便携包，双击 `栖.exe`。从旧版迁移时，先停止服务并备份整个 `data/`，再将备份的副本放入新版目录。需要回退时使用升级前的备份。
+
+- 打开「人设与用户」，为当前角色选择参考图，在下方填写自己的设定和参考图。用户设定全局共享，角色图按人设分别保存，每张最多 10 MB。使用参考图需要视觉模型。
+- 在「酒馆预设」里启用一次，所有存档空间会共用这份预设，重启后仍然生效。可导入角色卡、世界书和聊天历史。
+- 对话开始后，留空按 Enter 或点击「发送」即可续写。可编辑上一轮输入、重新生成回复，也能切回已有版本。
+- 「局域网同步」可与兼容的已配对客户端同步进度、用户设定、同一角色的参考图和已启用的预设内容。仅在可信网络上启用，连接使用 HTTP。此仓库只发布桌面程序。
+
 ## 从聊天，到一起完成一件事
 
 | 你想做的事 | 栖如何接住 |
 | --- | --- |
-| 想聊天，却没想好话题 | 点「先让模型说话」，当前角色自然开场；未发送的草稿和图片仍保留 |
+| 想聊天，却没想好话题 | 新会话点「先让角色说话」，当前角色自然开场；未发送的草稿和图片仍保留 |
 | 希望每次交流都有延续 | 自定义人设、会话快照、短条记忆；结束时可生成日记 |
 | 让 AI 处理手边工作 | 读取与写入文本、查看图片、列出目录、运行命令，显示实际执行结果 |
 | 先看清楚，再允许操作 | 默认逐次确认写入、外部文件读取和命令，也可选仅工作目录或完全访问 |
@@ -33,7 +44,7 @@
 安装 [Node.js 24 或更新版本](https://nodejs.org/)，然后：
 
 ```sh
-git clone https://github.com/aatymmsy/-.git perch
+git clone https://github.com/aatymmsy/Perch-Affective-agent-tools.git perch
 cd perch
 npm start
 ```
@@ -41,8 +52,8 @@ npm start
 打开 **http://127.0.0.1:39781**。运行应用无需先执行 `npm install`。
 
 1. 打开「模型与权限」，填写接口地址与自己的 API Key，点击「同步模型」或手填模型 ID。
-2. 打开「人设与作者」，写下角色设定并保存。
-3. 发送一句话，或者点击「先让模型说话」。
+2. 打开「人设与用户」，写下角色设定并保存。
+3. 发送一句话，或者点击「先让角色说话」。
 
 Windows 可以双击 `启动.cmd`，用 Edge 应用窗口打开；`停止.cmd` 会关闭本地服务。关闭窗口本身不会停止后台任务。浏览器界面和后端也可在 Linux 上运行；Windows 原生启动器仅支持 Windows。
 
@@ -56,7 +67,7 @@ Windows 可以双击 `启动.cmd`，用 Edge 应用窗口打开；`停止.cmd` �
 
 ## 首轮缓存：优化前缀，诚实计量
 
-v0.2 把提示词组织为：
+常规会话沿用 v0.2 的提示词顺序
 
 ```text
 固定规则 → 表达与记忆规则 → 人设 → 运行环境 → 日记 → 短条记忆 → 对话
@@ -71,7 +82,7 @@ v0.2 把提示词组织为：
 
 ## 数据与权限
 
-聊天、空间、日记、记忆和配置默认保存在项目的 `data/`。没有内置账号系统或遥测。使用云模型时，本轮上下文及你提供的图片会发送给所选服务商；使用本地兼容服务可以把模型请求留在本机。
+聊天、空间、日记、记忆和配置默认保存在项目的 `data/`。没有内置账号系统或遥测。使用云模型时，本轮上下文、适用的人设参考图及你提供的图片会发送给所选服务商；使用本地兼容服务可以把模型请求留在本机。
 
 - API Key 保存在本机配置文件中，目前是明文，不进入空间导出；请保管好 `data/`。
 - 管理服务只监听 `127.0.0.1`，检查 Host、Origin 与页面令牌。
@@ -89,6 +100,7 @@ npm run check
 npm test
 npx playwright install chromium
 npm run test:ui
+npm run test:browser
 ```
 
 GitHub Actions 执行 Windows / Linux 后端回归、源码语法与发布文件检查、Chromium 界面测试，以及 Windows 启动器构建。测试使用临时目录和本机模拟接口，不需要密钥，不调用收费模型。

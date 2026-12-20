@@ -43,6 +43,28 @@ export function usageSummary(rows) {
   const totalInput=rows.some(r=>r.input!=null)?rows.reduce((n,r)=>n+(r.input||0),0):null;
   return { requests: rows.length, measured: measured.length, input, totalInput, cached, uncached:measured.length?input-cached:null, ratio: input > 0 ? cached / input : null, output: rows.reduce((s, r) => s + (r.output || 0), 0), last: last || null, turn:{requests:turn.length,input:turn.some(r=>r.input!=null)?turn.reduce((n,r)=>n+(r.input||0),0):null,uncached:turn.every(r=>r.reported)?turn.reduce((n,r)=>n+r.input-r.cached,0):null,output:turn.reduce((n,r)=>n+(r.output||0),0),reasoning:turn.reduce((n,r)=>n+(r.reasoning||0),0)} };
 }
+// Gemini bridges may drop an empty user row, leaving the model as the
+// last speaker. Encode the action only on the wire, never in the chat log.
+const blankUser = row => row?.role === 'user' && typeof row.content === 'string' && !row.content.trim();
+const continuationCue = '【续写操作，用户没有新增发言】请接着上一段自然继续写，不要重复前文或替用户说话。';
+function encodeContinuations(messages) {
+  return messages.map(row => blankUser(row) ? { ...row, content: continuationCue } : row);
+}
+
+// Only inspect a bounded prefix of validation errors. Never log the response.
+async function rejectsBlankContent(response, continuing) {
+  const chunks = [];
+  let left = 8192;
+  for await (const chunk of response.body) {
+    chunks.push(chunk.subarray(0, left));
+    left -= chunk.byteLength;
+    if (left <= 0) break;
+  }
+  const detail = Buffer.concat(chunks).toString('utf8');
+  if (continuing && /requests ending with a model turn are not supported/i.test(detail)) return true;
+  return /(?:content|message|文本|消息)/i.test(detail) &&
+    /(?:non[-_ ]?empty|not (?:be )?empty|cannot be empty|empty (?:string|content|message)|blank|不能为空|不允许为空)/i.test(detail);
+}
 export async function completion(profile, apiKey, messages, tools, signal) {
   if (!profile.model?.trim()) throw new Error('请先配置模型名称，并创建新会话');
   const base = profile.baseURL.replace(/\/+$/, '');
@@ -52,7 +74,20 @@ export async function completion(profile, apiKey, messages, tools, signal) {
   body[profile.tokenParameter || 'max_tokens'] = profile.maxTokens;
   if (profile.temperature !== null && profile.temperature !== undefined) body.temperature = profile.temperature;
   const combined = AbortSignal.any([signal, AbortSignal.timeout(profile.timeoutMs || 180000)].filter(Boolean));
-  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) }, body: JSON.stringify(body), signal: combined });
+  const send = () => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) }, body: JSON.stringify(body), signal: combined });
+  const hasBlank = messages.some(blankUser);
+  const gemini = /(?:^|[^a-z0-9])gemini(?:[^a-z0-9]|$)/i.test(profile.model);
+  if (gemini && hasBlank) body.messages = encodeContinuations(messages);
+  let response = await send();
+  // A custom model alias can hide the upstream provider. Only retry a
+  // specific validation failure, and never remove the current user turn.
+  if (!gemini && hasBlank && [400, 422].includes(response.status) && response.body) {
+    const continuing = blankUser(messages.findLast(row => row.role !== 'system'));
+    if (await rejectsBlankContent(response, continuing)) {
+      body.messages = continuing ? encodeContinuations(messages) : messages.filter(row => !blankUser(row));
+      response = await send();
+    }
+  }
   if (!response.ok) { await response.body?.cancel(); throw new Error(`模型接口 HTTP ${response.status}，请检查接口、模型、密钥或额度`); }
   const data = await response.json();
   const choice = data.choices?.[0];

@@ -1,33 +1,132 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="agent-token" content="__AGENT_TOKEN__"><title>栖 · Perch</title><link rel="icon" href="/icon.ico" sizes="any"><link rel="apple-touch-icon" href="/icon-256.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/style.css"><script src="/chat-display.js" defer></script><script src="/conversation-starter.js" defer></script><script src="/app.js" defer></script></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="agent-token" content="__AGENT_TOKEN__"><title>栖 · Perch</title><link rel="icon" href="/icon.ico" sizes="any"><link rel="apple-touch-icon" href="/icon-256.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/reading-style.css"><link rel="stylesheet" href="/appearance.css"><script src="/chat-display.js" defer></script><script src="/dialogue-reading.js" defer></script><script src="/conversation-starter.js" defer></script><script src="/appearance.js" defer></script><script src="/qiju-places.js" defer></script><link rel="stylesheet" href="/temporary-chat.css"><script src="/saved-persona.js" defer></script>
+<link rel="stylesheet" href="/tavern/MobileTavern.css">
+<link rel="stylesheet" href="/tavern/MobileTavernHistory.css">
+<link rel="stylesheet" href="/tavern/MobileTavernReading.css">
+<link rel="stylesheet" href="/tavern-ui.css">
+<script src="/tavern/WorldInfoEngine.js" defer></script>
+<script src="/tavern/MobileTavernCard.js" defer></script>
+<script src="/tavern/MobileTavernPreset.js" defer></script>
+<script src="/tavern/MobileTavernArchive.js" defer></script>
+<script src="/tavern/MobileTavernRecall.js" defer></script>
+<script src="/tavern/MobileTavernHistory.js" defer></script>
+<script src="/tavern/MobileTavernBundle.js" defer></script>
+<script src="/tavern/MobileTavernReading.js" defer></script>
+<script src="/tavern/MobileTavern.js" defer></script>
+<script src="/tavern-ui.js" defer></script>
+<script src="/tavern/MobileTavernUI.js" defer></script>
+<script src="/tavern/MobileTavernHistoryUI.js" defer></script>
+<script src="/temporary-chat.js" defer></script>
+<script src="/app.js" defer></script>
+</head>
 <body>
-  <aside class="sidebar">
-    <div class="brand"><span class="brand-mark">栖</span><div><strong>PERCH / DESKTOP</strong><small>让对话延续，让工作落地</small></div></div>
-    <div class="section-label">存档空间 <button id="add-slot" class="icon" title="新建存档">＋</button></div>
-    <select id="slot-select" aria-label="当前存档"></select>
-    <div class="slot-actions"><button id="import-save">导入空间</button><button id="export-save">导出</button></div>
+  <svg class="icon-definitions" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="icon-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="icon-diary" viewBox="0 0 24 24"><path d="M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4Zm0 13a2 2 0 0 1 2-2h12M9 8h6"/></symbol>
+    <symbol id="icon-memory" viewBox="0 0 24 24"><path d="M9 3h10v13l-5-3-5 3V3ZM5 7v13h12"/></symbol>
+    <symbol id="icon-usage" viewBox="0 0 24 24"><path d="M4 4v16h16M8 15v1m4-5v5m4-9v9"/></symbol>
+    <symbol id="icon-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m21 16-5-6-7 10"/></symbol>
+    <symbol id="icon-tavern" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></symbol>
+    <symbol id="icon-send" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></symbol>
+    <symbol id="icon-persona" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></symbol>
+    <symbol id="icon-book" viewBox="0 0 24 24"><path d="M12 6c-3-2-6-2.5-9-1v14c3-1.5 6-1 9 1 3-2 6-2.5 9-1V5c-3-1.5-6-1-9 1Zm0 0v14"/></symbol>
+    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2" class="icon-knob"/><circle cx="15" cy="17" r="2" class="icon-knob"/></symbol>
+    <symbol id="icon-sync" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5M5 9a7 7 0 0 1 12-3l3 4M4 14l3 4a7 7 0 0 0 12-3"/></symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+  <aside class="sidebar" id="workspace-sidebar" aria-label="存档与会话">
+    <div class="brand">
+      <span class="brand-mark">栖</span><span class="brand-label">本地会话</span>
+      <button id="sidebar-close" class="icon sidebar-only" type="button" aria-label="收起会话栏"><svg class="ui-icon" aria-hidden="true"><use href="#icon-close"></use></svg></button>
+    </div>
+    <div class="section-label"><label for="slot-select">存档空间</label><button id="add-slot" type="button" class="icon" title="新建存档" aria-label="新建存档"><svg class="ui-icon" aria-hidden="true"><use href="#icon-plus"></use></svg></button></div>
+    <div class="slot-picker"><select id="slot-select" aria-label="当前存档"></select><button id="delete-slot" type="button" title="删除当前人设空间" aria-label="删除当前人设空间">删除</button></div>
+    <div class="slot-actions">
+      <button id="import-save" type="button" title="导入手机存档" aria-label="导入手机存档">导入</button>
+      <button id="export-save" type="button">导出</button>
+      <button id="appearance-toggle" type="button" aria-expanded="false" aria-controls="mj-appearance">外观</button>
+    </div>
     <input type="file" id="import-file" accept=".json,application/json" hidden>
-    <button id="new-session" class="primary new-session">＋ 新会话</button>
-    <div class="section-label">会话记录 <span id="session-count"></span></div>
-    <nav id="sessions"></nav>
-    <div class="side-bottom"><button id="persona-button">人设与作者</button><button id="settings-button">模型与权限 <span>↗</span></button><button id="sync-button">局域网同步 <span id="sync-dot">○</span></button></div>
+    <div class="tavern-actions" role="group" aria-label="酒馆导入">
+      <button id="tavern-card" type="button" aria-haspopup="dialog">导入角色卡</button>
+      <button id="tavern-import" type="button" aria-haspopup="dialog">从酒馆续聊</button>
+    </div>
+    <button id="new-session" type="button" class="new-session"><svg class="ui-icon" aria-hidden="true"><use href="#icon-plus"></use></svg>新会话</button>
+    <div class="section-label session-section">
+      <span>会话记录 <span id="session-count"></span></span>
+      <button type="button" id="phone-filter" aria-pressed="false" hidden>手机</button>
+    </div>
+    <nav id="sessions" aria-label="会话记录"></nav>
+    <div class="side-bottom" role="group" aria-label="空间管理">
+      <button id="persona-button" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-persona"></use></svg>人设与用户</button>
+      <button id="world-info-button" type="button" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#icon-book"></use></svg>世界书</button>
+      <button id="tavern-presets" type="button" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#icon-tavern"></use></svg>酒馆预设<small id="tavern-preset-name"></small></button>
+      <button id="settings-button" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>模型与权限</button>
+      <button id="sync-button" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-sync"></use></svg>局域网同步<span id="sync-dot" class="sync-indicator" aria-hidden="true"></span></button>
+    </div>
   </aside>
+  <button id="sidebar-backdrop" type="button" aria-label="收起会话栏" tabindex="-1" hidden></button>
   <main>
-    <header><div><span class="eyebrow">YOUR LOCAL WORKSPACE</span><h1 id="session-title">开始一次新的交流</h1><p id="session-subtitle">聊天 · 日记 · 记忆 · 文件</p></div><div class="header-actions"><button id="diary-list">日记 <span id="diary-count">0</span></button><button id="memory-list">记忆</button><button id="finish-session">结束并写日记</button></div></header>
-    <section class="cache-bar" aria-label="缓存统计"><div><span class="live-dot"></span><strong>输入缓存</strong><small id="prefix-status">新会话后固定前缀</small></div><div><span>本次命中</span><strong id="cache-last">未上报</strong></div><div><span>累计命中</span><strong id="cache-total">未上报</strong></div><div><span>已缓存 / 已统计输入</span><strong id="cache-tokens">—</strong></div><div><span>测量覆盖</span><strong id="cache-coverage">0 / 0 次</strong></div></section>
-    <p id="cache-note" class="cache-note" role="status">固定内容优先复用；首次请求的缓存由服务商建立。</p>
-    <div id="token-usage" class="token-usage" aria-live="polite"></div>
-    <details class="context-details"><summary>上下文详情</summary><div id="context-info">发送消息后显示实际发送的上下文大小。</div></details>
-    <div class="chat-scroll" id="chat-scroll"><div id="messages"><div class="empty"><div class="empty-symbol">栖</div><h2>一个空间，接住交流与工作。</h2><p>连接你喜欢的模型，或者导入已有的 JSON 空间。<br>每个会话保留独立的人设快照和完整记录。</p><button id="welcome-settings" class="primary">配置模型</button></div></div></div>
-    <div class="composer-area"><div id="artifacts"></div><section id="approval-panel" class="approval-panel" aria-label="待确认操作" aria-live="polite" hidden></section><div class="status-line"><span id="status" role="status">准备就绪</span><button id="retry" hidden>重试未完成任务</button><button id="stop" hidden>停止</button></div><form id="chat-form"><div id="image-preview" class="image-preview"></div><input type="file" id="image-file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden><textarea id="chat-input" rows="3" placeholder="聊一聊，或交给我一项工作…" aria-label="消息"></textarea><div class="composer-footer"><button type="button" id="attach-image">＋ 图片</button><select id="permission-select" aria-label="操作权限" aria-describedby="permission-label"><option value="ask">操作前询问</option><option value="full">完全访问</option><option value="workspace">仅工作目录</option></select><div class="composer-actions"><button type="button" id="first-speak" title="没想好聊什么？让当前角色先开启一个话题，草稿会保留。">先让模型说话</button><button type="submit" id="send" class="primary">发送 ↑</button></div></div><div id="permission-label" class="permission-hint">修改文件、访问外部文件和执行命令前询问</div></form><p class="composer-note">Enter 发送 · Shift + Enter 换行 · 可粘贴或拖入图片 <span>本地保存，按需调用你配置的模型</span></p></div>
+    <header class="conversation-header">
+      <div class="conversation-heading">
+        <button id="sidebar-toggle" class="icon sidebar-only" type="button" aria-label="打开会话栏" aria-controls="workspace-sidebar" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="#icon-panel"></use></svg></button>
+        <div class="conversation-heading-text"><h1 id="session-title">会话</h1><p id="session-subtitle">选择存档空间，继续你的对话</p></div>
+      </div>
+      <div class="header-actions" role="group" aria-label="会话操作">
+        <button id="diary-list" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-diary"></use></svg>日记 <span id="diary-count">0</span></button>
+        <button id="memory-list" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-memory"></use></svg>记忆</button>
+        <details id="usage-details">
+          <summary><svg class="ui-icon" aria-hidden="true"><use href="#icon-usage"></use></svg>用量与上下文</summary>
+          <div class="usage-popover">
+            <div class="usage-heading"><h2>输入缓存</h2><small id="prefix-status">新会话后固定前缀</small></div>
+            <section class="cache-bar" aria-label="缓存统计">
+              <div><span>本次命中</span><strong id="cache-last">待请求</strong></div>
+              <div><span>累计命中</span><strong id="cache-total">未上报</strong></div>
+              <div><span>已缓存 / 已统计输入</span><strong id="cache-tokens">—</strong></div>
+              <div><span>测量覆盖</span><strong id="cache-coverage">0 / 0 次</strong></div>
+            </section>
+            <p id="cache-note" class="cache-note" role="status">发送消息后显示服务商返回的用量</p>
+            <div id="token-usage" class="token-usage" aria-live="polite"></div>
+            <div class="context-details"><h3>上下文详情</h3><div id="context-info">发送消息后显示实际发送的上下文大小</div></div>
+          </div>
+        </details>
+        <button id="finish-session" type="button">结束并写日记</button>
+      </div>
+    </header>
+    <section id="chat-mode-controls" class="chat-mode-controls" aria-label="聊天方式" hidden>
+      <div class="chat-mode-row"><div class="chat-mode-buttons" role="group" aria-label="选择聊天方式"><button type="button" data-chat-mode="chat" aria-pressed="true">普通聊天</button><button type="button" data-chat-mode="scene" aria-pressed="false">场景聊天</button></div><span id="scene-mode-hint">查看家园，选择这一轮聊天所在的位置</span></div>
+      <div id="scene-selection" class="scene-selection" hidden><img id="scene-thumbnail" alt="当前场景预览" width="80" height="45"><div class="scene-select-fields"><label for="scene-place">所在空间<select id="scene-place" data-scene-place></select></label><div class="scene-period" role="group" aria-label="昼夜"><button type="button" data-scene-period="day" aria-pressed="true">日景</button><button type="button" data-scene-period="night" aria-pressed="false">夜景</button></div></div><button type="button" id="scene-toggle" aria-controls="scene-aside" aria-expanded="false">查看家园</button></div>
+    </section>
+    <div id="conversation-layout" class="conversation-layout"><div class="conversation-column">
+    <div class="chat-scroll" id="chat-scroll">
+      <div id="messages"></div>
+      <section class="empty" aria-labelledby="welcome-title">
+        <div class="empty-copy">
+          <h2 id="welcome-title">开始一段会话</h2>
+          <p>发一条消息，或让角色先开口。</p>
+          <div class="empty-actions"><button id="welcome-settings" type="button">配置模型</button><button id="welcome-import" type="button">导入存档</button></div>
+        </div>
+        <figure id="welcome-scene" hidden><img alt="带庭院和锦鲤池塘的栖居家园全景" width="864" height="486"><figcaption>栖居家园 · 总览</figcaption></figure>
+      </section>
+    </div>
+    <div class="composer-area"><div id="artifacts"></div><section id="approval-panel" class="approval-panel" aria-label="待确认操作" aria-live="polite" hidden></section><section id="question-panel" class="question-panel" aria-label="补充信息" hidden></section><div class="status-line"><span id="status" role="status">准备就绪</span><button id="retry" hidden>重试未完成任务</button><button id="stop" hidden>停止</button></div><form id="chat-form"><div id="image-preview" class="image-preview"></div><input type="file" id="image-file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden><textarea id="chat-input" rows="2" placeholder="输入消息，或交给我一项工作" aria-label="消息"></textarea><div class="composer-footer"><button type="button" id="attach-image"><svg class="ui-icon" aria-hidden="true"><use href="#icon-image"></use></svg>图片</button><select id="run-mode" aria-label="下一次发送方式" aria-describedby="run-mode-hint"><option value="auto">自动</option><option value="work">工作模式</option></select><select id="permission-select" aria-label="操作权限" aria-describedby="permission-label"><option value="ask">操作前询问</option><option value="full">完全访问</option><option value="workspace">仅工作目录</option></select><div class="composer-actions"><button type="button" id="first-speak" title="没想好聊什么？让当前角色先开启一个话题，草稿会保留。">先让角色说话</button><button type="submit" id="send" class="primary">发送<svg class="ui-icon" aria-hidden="true"><use href="#icon-send"></use></svg></button></div></div><p id="run-mode-hint" class="run-mode-hint" hidden>按任务推进，完成后给出结果；过程中可以补充信息。</p><div id="permission-label" class="permission-hint">修改文件、访问外部文件和执行命令前询问</div></form><p class="composer-note"><span><kbd>Enter</kbd> 发送 <span class="shortcut-divider">·</span> <kbd>Shift</kbd> + <kbd>Enter</kbd> 换行</span><span class="composer-image-hint">可粘贴或拖入图片</span></p></div>
+    </div><aside id="scene-aside" class="scene-aside" aria-label="家园场景" hidden><div class="scene-panel-heading"><h2 data-scene-title>庭院 · 日景</h2><div class="scene-panel-actions"><button type="button" data-scene-overview>回到总览</button><button type="button" id="scene-collapse" aria-label="收起家园">收起</button></div></div><div id="scene-stage" class="scene-stage"></div><p class="scene-view-hint">拖动旋转 · 滚轮或双指缩放</p></aside></div>
   </main>
-  <dialog id="settings-dialog"><form id="settings-form">
-    <div class="dialog-heading"><div><span class="eyebrow">CONNECTION</span><h2>模型与工作空间</h2></div><button type="button" class="icon close">×</button></div>
-    <p class="muted">选择厂商后自动填写地址，也可以修改为自己的中转接口。操作权限对当前会话的下一次工具操作生效；其他配置在新会话中生效。</p>
-    <label>模型厂商<select name="provider" id="provider-select" aria-describedby="provider-note"></select></label>
+  <dialog id="scene-dialog" aria-labelledby="scene-dialog-title"><div class="dialog-heading"><h2 id="scene-dialog-title" data-scene-title>庭院 · 日景</h2><button type="button" class="icon close" aria-label="关闭家园">×</button></div><div class="scene-dialog-nav"><label for="scene-dialog-place">所在空间</label><select id="scene-dialog-place" data-scene-place></select><button type="button" data-scene-overview>回到总览</button></div><div id="scene-dialog-stage" class="scene-stage"></div><p class="scene-view-hint">拖动旋转 · 滚轮或双指缩放</p></dialog>
+  <dialog id="delete-slot-dialog" aria-labelledby="delete-slot-title" aria-describedby="delete-slot-description"><form id="delete-slot-form">
+    <div class="dialog-heading"><h2 id="delete-slot-title">删除人设空间？</h2><button type="button" class="icon close" aria-label="关闭删除确认">×</button></div>
+    <p id="delete-slot-name"></p><p id="delete-slot-description" class="muted">该空间在电脑版中的人设、聊天、日记和记忆会一并删除，删除前会自动备份。手机存档及已生成的文件保留；下次同步时，手机上仍有的槽位可能再次导入。</p>
+    <p class="form-error" role="alert"></p><div class="dialog-actions"><button type="button" class="close" autofocus>取消</button><button id="confirm-delete-slot" type="submit" class="danger">确认删除</button></div>
+  </form></dialog>
+  <dialog id="settings-dialog" aria-labelledby="settings-title"><form id="settings-form">
+    <div class="dialog-heading"><h2 id="settings-title">模型与权限</h2><button type="button" class="icon close" aria-label="关闭模型与权限"><svg class="ui-icon" aria-hidden="true"><use href="#icon-close"></use></svg></button></div>
+    <div class="settings-body">
+    <section class="settings-section" aria-labelledby="settings-model"><h3 id="settings-model">模型连接</h3>
+    <p class="muted">选择厂商可自动填写接口地址，也可以使用自己的中转地址。模型配置在新会话中生效。</p>
+    <div class="settings-endpoint"><label>模型厂商<select name="provider" id="provider-select" aria-describedby="provider-note"></select></label><label>接口地址<input name="baseURL" required placeholder="https://…/v1" spellcheck="false"></label></div>
     <p id="provider-note" class="muted field-note"></p>
-    <label>接口地址<input name="baseURL" required placeholder="https://…/v1" spellcheck="false"></label>
     <label>API Key<input type="password" name="apiKey" autocomplete="off" placeholder="填写当前厂商的 API Key"></label>
     <section class="model-section" aria-labelledby="model-heading">
       <div class="model-heading"><div><h3 id="model-heading">模型选择</h3><p id="model-sync-status" class="muted" role="status">点击同步，获取当前接口可用的模型。</p></div><button type="button" id="sync-models">↓ 同步模型</button></div>
@@ -35,13 +134,140 @@
       <div class="model-input-row"><input name="model" id="model-input" placeholder="从列表选择，或手动填写模型 ID" required spellcheck="false"><button type="button" id="model-picker-toggle" aria-label="展开模型列表" aria-expanded="false" aria-controls="model-picker">⌄</button></div>
       <div id="model-picker" hidden><input id="model-search" placeholder="搜索模型名称或 ID…" aria-label="搜索模型" autocomplete="off"><select id="model-options" size="6" aria-label="可选模型列表"></select><p id="model-match-count" class="muted field-note"></p></div>
     </section>
+    </section>
+    <section class="settings-section" aria-labelledby="settings-work"><h3 id="settings-work">工作空间</h3>
     <div class="two"><label>单次最大输出 token<input type="number" name="maxTokens" min="256" max="131072"></label><label>输出长度参数<select name="tokenParameter"><option>max_tokens</option><option>max_completion_tokens</option></select></label></div>
+    <label>工作最大输出 token<input type="number" name="workMaxTokens" min="256" max="131072" value="32768"></label><p class="muted field-note">工作任务使用独立的输出上限，普通聊天仍使用上方设置。</p>
     <label>工作目录<input name="workspace" required></label><label>操作权限<select name="permissions"><option value="ask">操作前询问：写文件、读取外部文件、执行命令逐次批准</option><option value="full">完全访问：直接访问本机文件、运行命令和联网</option><option value="workspace">仅工作目录：允许目录内读写，关闭命令工具</option></select></label><p class="muted">普通聊天、模型请求和应用自身的存档、日记、记忆保存不逐次询问。完全访问仍受 Windows 账户权限限制。切换模式不自动批准已在等待确认的操作，也不会撤销已经开始的操作。</p>
-    <details><summary>高级参数</summary><div class="two"><label>聊天历史预算（字符）<input type="number" name="historyChars" min="4000" max="100000"></label><p class="muted">较早记录按需回查，完整聊天仍保存在本机；当前消息与正在执行的工具操作保持完整。修改后新会话生效。</p><label>上下文字符保护上限<input type="number" name="maxContextChars" min="10000" max="4000000"></label><label>请求超时（毫秒）<input type="number" name="timeoutMs" min="1000" max="600000"></label></div><label>Temperature（空白则不传）<input type="number" name="temperature" step="0.1" min="0" max="2"></label><label>服务商扩展参数 JSON<textarea name="extraBody" rows="4" spellcheck="false"></textarea></label><p class="muted">如服务商支持，可在此设置缓存参数。数据以实际返回的缓存 token 为准；不靠填充提示词提高百分比。</p><label class="check"><input type="checkbox" name="clearKey">清除已保存的密钥</label></details>
-    <p class="form-error"></p><button type="submit" class="primary">保存配置</button>
+    </section>
+    <details class="settings-advanced"><summary>高级参数</summary><div class="two"><label>聊天历史预算（字符）<input type="number" name="historyChars" min="4000" max="100000"></label><p class="muted">较早记录按需回查，完整聊天仍保存在本机；当前消息与正在执行的工具操作保持完整。修改后新会话生效。</p><label>上下文字符保护上限<input type="number" name="maxContextChars" min="10000" max="4000000"></label><label>请求超时（毫秒）<input type="number" name="timeoutMs" min="1000" max="600000"></label></div><label>Temperature（空白则不传）<input type="number" name="temperature" step="0.1" min="0" max="2"></label><label>服务商扩展参数 JSON<textarea name="extraBody" rows="4" spellcheck="false"></textarea></label><p class="muted">如服务商支持，可在此设置缓存参数。数据以实际返回的缓存 token 为准；不靠填充提示词提高百分比。</p><label class="check"><input type="checkbox" name="clearKey">清除已保存的密钥</label></details>
+    </div>
+    <div class="settings-footer"><p class="form-error" role="alert"></p><button type="button" class="close">取消</button><button type="submit" class="primary">保存配置</button></div>
   </form></dialog>
-  <dialog id="persona-dialog"><form id="persona-form"><div class="dialog-heading"><h2>人设与日记作者</h2><button type="button" class="icon close">×</button></div><label>空间名称<input name="name" required></label><p id="persona-current" class="muted"></p><label>存档人设卡（覆盖为空时生效）<select name="personaKey"></select></label><p id="persona-card-info" class="muted"></p><details><summary>查看选中卡片正文</summary><pre id="persona-card-preview" class="persona-preview"></pre></details><label>人设覆盖（可选）<textarea name="persona" rows="8" placeholder="留空则使用上方人设卡。双人角色可在此填写完整设定，并指定日记由 B 写，或 A、B 分别写一段。"></textarea></label><p class="muted">默认依照存档的服装、好感度选择人设。保存后新开会话，旧记录保留；原始人设字段不变。</p><p class="form-error"></p><button type="submit" class="primary">保存并新开会话</button></form></dialog>
-  <dialog id="content-dialog"><div class="dialog-heading"><h2 id="content-title"></h2><button class="icon close">×</button></div><div id="content-list" tabindex="0"></div><div class="content-footer"><button type="button" class="close">关闭</button></div></dialog>
-  <dialog id="sync-dialog"><div class="dialog-heading"><div><span class="eyebrow">LOCAL NETWORK</span><h2>局域网同步</h2></div><button class="icon close">×</button></div><p class="muted">按相同槽位号自动同步，采用日记较完整一端的存档，核对最近五篇并按生成时间补齐不同日记。手机需打开游戏并停在主菜单。</p><button id="sync-now" class="primary">同步</button><p id="sync-status" role="status" class="muted"></p><div id="sync-info"></div><details id="sync-advanced"><summary>首次配对与连接设置</summary><div class="sync-actions"><button id="sync-start">开启入口</button><button id="sync-renew">刷新配对码</button><button id="sync-stop">关闭入口</button></div><p class="muted">首次在手机“电脑同步”中填写地址与六位配对码，以后可直接同步。写入前两端自动备份。</p><div id="sync-devices"></div><div id="sync-conflicts"></div></details></dialog>
+  <dialog id="persona-dialog" aria-labelledby="persona-title">
+    <form id="persona-form">
+      <div class="dialog-heading">
+        <h2 id="persona-title">人设与用户</h2>
+        <button type="button" id="persona-jump">用户人设 ↓</button>
+        <button type="button" class="icon close" aria-label="关闭">×</button>
+      </div>
+      <div class="settings-body">
+        <section class="settings-section">
+          <h3>角色人设</h3>
+          <p id="persona-current" class="muted"></p>
+          <label>空间名称<input name="name" required></label>
+          <label>存档人设卡（覆盖为空时生效）<select name="personaKey"></select></label>
+          <p id="persona-card-info" class="muted"></p>
+          <details><summary>查看选中卡片正文</summary><pre id="persona-card-preview" class="persona-preview"></pre></details>
+          <label>人设覆盖（可选）<textarea name="persona" rows="6" placeholder="留空则使用上方人设卡。双人角色可在此填写完整设定，并指定日记由 B 写，或 A、B 分别写一段。"></textarea></label>
+          <div class="persona-reference">
+            <button type="button" id="role-image-preview" aria-label="选择角色参考图">
+              <svg class="ui-icon" aria-hidden="true"><use href="#icon-image"></use></svg>
+              <img alt="角色参考图预览" hidden>
+            </button>
+            <div>
+              <strong>角色参考图</strong>
+              <p class="muted" id="role-image-info"></p>
+              <input id="role-image-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+              <button type="button" id="role-image-choose">选择图片</button>
+              <button type="button" id="role-image-clear" hidden>移除</button>
+            </div>
+          </div>
+          <p class="muted">角色图只用于当前人设。聊天时会与用户图分别标注，随进度同步。</p>
+          <p class="muted">默认按服装和好感度选择人设。修改角色后会新开会话，旧记录保留。</p>
+        </section>
+        <section id="user-persona-section" class="settings-section">
+          <h3>用户人设</h3>
+          <p class="muted">电脑所有槽位和临时对话共用，保存后从下一条聊天生效。</p>
+          <label for="user-persona-text">我的设定 <span id="user-persona-count" class="muted"></span></label>
+          <textarea id="user-persona-text" rows="5" maxlength="20000" placeholder="写下你的称呼、外貌、性格，以及你和角色的关系。"></textarea>
+          <div class="persona-reference">
+            <button type="button" id="user-image-preview" aria-label="选择用户参考图">
+              <svg class="ui-icon" aria-hidden="true"><use href="#icon-image"></use></svg>
+              <img alt="用户参考图预览" hidden>
+            </button>
+            <div>
+              <strong>用户参考图</strong>
+              <p class="muted" id="user-image-info"></p>
+              <input id="user-image-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+              <button type="button" id="user-image-choose">选择图片</button>
+              <button type="button" id="user-image-clear" hidden>移除</button>
+            </div>
+          </div>
+          <p class="muted">参考图会放在聊天上下文开头，随每轮请求发给模型。请使用支持看图的模型，图片可能增加用量。</p>
+        </section>
+      </div>
+      <div class="settings-footer">
+        <p class="form-error" role="alert"></p>
+        <button type="submit" class="primary">保存并新开会话</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="world-info-dialog" aria-labelledby="world-info-title" aria-describedby="world-info-description">
+    <div class="dialog-heading"><h2 id="world-info-title">世界书</h2><button type="button" class="icon close" aria-label="关闭世界书">×</button></div>
+    <p id="world-info-description" class="muted">启用的世界书会全局叠加。下一次聊天回复会按上下文匹配条目。</p>
+    <div class="world-info-toolbar">
+      <button id="world-info-import" type="button" class="primary" autofocus>导入世界书</button>
+      <input id="world-info-file" type="file" accept=".json,application/json" multiple hidden>
+      <button id="world-info-reload" type="button" hidden>重新读取</button>
+      <span id="world-info-count" class="muted"></span>
+    </div>
+    <p id="world-info-status" class="muted" role="status"></p>
+    <p id="world-info-error" class="form-error" role="alert" hidden></p>
+    <ul id="world-info-import-errors" aria-label="未导入的文件" hidden></ul>
+    <ul id="world-info-list" aria-label="已导入的世界书"></ul>
+    <p id="world-info-empty" class="muted" hidden>还没有导入世界书。可同时选择多份 SillyTavern 世界书 JSON。</p>
+  </dialog>
+  <dialog id="world-info-delete-dialog" aria-labelledby="world-info-delete-title" aria-describedby="world-info-delete-name">
+    <form id="world-info-delete-form">
+      <div class="dialog-heading"><h2 id="world-info-delete-title">删除世界书？</h2><button type="button" class="icon close" aria-label="关闭删除确认">×</button></div>
+      <p id="world-info-delete-name"></p>
+      <p class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="button" class="close" autofocus>取消</button><button id="confirm-delete-world-info" type="submit" class="danger">确认删除</button></div>
+    </form>
+  </dialog>
+  <dialog id="content-dialog" aria-labelledby="content-title">
+    <div class="dialog-heading">
+      <h2 id="content-title"></h2>
+      <button id="synced-history" type="button" aria-haspopup="dialog" hidden><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5v5h5M3.5 9a9 9 0 1 1 1 8M12 7v5l3 2"/></svg>聊天记录</button>
+      <button class="icon close" aria-label="关闭">×</button>
+    </div>
+    <button id="tavern-history" type="button" aria-haspopup="dialog" hidden>酒馆记忆<span id="tavern-counts"></span></button>
+    <section id="diary-summary" aria-label="日记总结" hidden>
+      <div><strong id="summary-progress"></strong><small id="summary-usage"></small><small id="summary-note" role="status"></small></div>
+      <div class="summary-actions">
+        <button type="button" id="summary-one">补全总结</button>
+        <button type="button" id="summary-all" hidden>全部补全</button>
+        <button type="button" id="summary-stop" hidden>本批后停止</button>
+      </div>
+    </section>
+    <div id="content-list" tabindex="0"></div><div class="content-footer"><button type="button" class="close">关闭</button></div>
+  </dialog>
+  <dialog id="synced-history-dialog" aria-labelledby="synced-history-title">
+    <div class="dialog-heading">
+      <button id="synced-history-back" type="button" hidden>返回</button>
+      <h2 id="synced-history-title">聊天记录</h2>
+      <span id="synced-history-info"></span>
+      <button class="icon close" aria-label="关闭聊天记录">×</button>
+    </div>
+    <div id="synced-history-list" tabindex="0"></div>
+    <div id="synced-history-reader" tabindex="0" hidden></div>
+    <div id="synced-history-actions" hidden>
+      <span id="synced-history-status" role="status"></span>
+      <button id="synced-history-resume" type="button" class="primary">接着聊</button>
+    </div>
+  </dialog>
+  <dialog id="sync-dialog"><div class="dialog-heading"><h2>局域网同步</h2><button class="icon close">×</button></div>
+    <p class="muted">手机请打开「电脑同步」。同号槽位会采用日记较完整一端的存档，补齐日记和聊天记录。全局用户人设、各角色参考图和当前酒馆预设会双向同步，世界书从电脑同步到手机。</p>
+    <p class="muted">换设备前不用结束对话。等回复完成后同步，再到另一端的「日记 → 聊天记录」点「接着聊」。</p>
+    <button id="sync-now" class="primary">同步</button><p id="sync-status" role="status" class="muted"></p><div id="sync-info"></div><details id="sync-advanced"><summary>首次配对与连接设置</summary><div class="sync-actions"><button id="sync-start">开启入口</button><button id="sync-renew">刷新配对码</button><button id="sync-stop">关闭入口</button></div><p class="muted">首次在手机“电脑同步”中填写地址与六位配对码，以后可直接同步。写入前两端自动备份。</p><div id="sync-devices"></div><div id="sync-conflicts"></div></details></dialog>
+  <dialog id="message-edit-dialog" aria-labelledby="message-edit-title" aria-describedby="message-edit-hint"><form id="message-edit-form">
+    <div class="dialog-heading"><h2 id="message-edit-title">重新编辑</h2><button type="button" id="message-edit-close" class="icon" aria-label="关闭编辑">×</button></div>
+    <p id="message-edit-hint" class="muted">从这条输入重新生成后续回复，原来的版本可切回查看。</p>
+    <p id="message-edit-images" class="muted"></p>
+    <textarea id="message-edit-input" rows="6" aria-label="修改这条输入"></textarea>
+    <p id="message-edit-error" class="form-error" role="alert"></p>
+    <div class="dialog-actions"><button type="button" id="message-edit-cancel">取消</button><button type="submit" class="primary">保存并重新生成</button></div>
+  </form></dialog>
   <div id="toast" role="alert" hidden></div>
 </body></html>

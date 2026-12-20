@@ -68,7 +68,7 @@ $('#save-file').onchange = action(async e => {
   $('#file-info').textContent = `正在读取 ${file.name}…`;
   if (file.size > 23 * 1024 * 1024) throw new Error('存档文件过大，请选择小于 23 MiB 的 JSON');
   let save; try { save = JSON.parse(await file.text()); } catch { throw new Error('不是有效的 JSON 存档'); }
-  if (!save || typeof save !== 'object' || Array.isArray(save) || !save.data?.gameData || typeof save.data.gameData !== 'object' || Array.isArray(save.data.gameData)) throw new Error('不是可识别的妹居存档，尚未上传');
+  if (!save || typeof save !== 'object' || Array.isArray(save) || !save.data?.gameData || typeof save.data.gameData !== 'object' || Array.isArray(save.data.gameData)) throw new Error('不是可识别的空间文件，尚未上传');
   if (save.data.diary !== undefined && !Array.isArray(save.data.diary)) throw new Error('存档日记格式无效，尚未上传');
   uploadSave = save;
   $('#file-info').textContent = `${file.name} · 手机槽位 ${save.slotId ?? '?'} · 日记 ${save.data.diary?.length || 0} 篇\n目标：${snapshot?.name || '尚未选择电脑存档'}`;
@@ -88,7 +88,7 @@ $('#download').onclick = action(async () => {
   if (!uploadSave) showSnapshot(s);
   const blob = new Blob([JSON.stringify(s.save, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob), a = document.createElement('a');
-  a.href = url; a.download = `妹居物语_槽位${s.save.slotId ?? '桌面'}_电脑同步_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+  a.href = url; a.download = `Perch_槽位${s.save.slotId ?? '桌面'}_电脑同步_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
   status('已发起存档下载，请在浏览器下载列表查看，再到手机游戏内手动导入。');
 });

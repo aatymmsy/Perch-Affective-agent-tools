@@ -1,0 +1,114 @@
+/* Mobile TRANS-AM reading view. Follows the existing warm ink palette.
+   UI polish with Unslop by Damir Sokolovsky (@heydamir), CC BY 4.0. */
+.mj-ta-story {
+  --ta-accent: var(--mj-accent, #794450);
+  --ta-quiet: var(--mj-secondary, #735762);
+  --ta-label: var(--mj-muted, #765762);
+  --ta-rule: var(--mj-border, #d8c6c7);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+body .mj-ta-story[hidden], body .mj-ta-story [hidden],
+body #mj-history-reader .mh-copy[hidden] { display: none !important; }
+body.mj-mobile #chat-history-area .chat-message.assistant > .content.mj-ta-story {
+  box-sizing: border-box;
+  width: 100%;
+  line-height: 1.8;
+}
+.mj-ta-story > :is(.mj-ta-time,.mj-ta-inner,.mj-ta-line,.mj-ta-heading,.mj-ta-emphasis) {
+  display: block;
+  white-space: pre-wrap;
+}
+.mj-ta-story > * + * { margin-top: 12px; }
+.mj-ta-story .mj-ta-heading { font-size: 1.125em; font-weight: 600; }
+.mj-ta-story :is(.mj-ta-emphasis,.mj-reading-dialogue) { font-weight: 600; }
+.mj-ta-story .mj-reading-format-mark { font-size: 0; letter-spacing: 0; }
+.mj-ta-story :is(.mj-ta-inner,.mj-reading-action,.mj-reading-narration,.parenthesis) {
+  --mj-ink: var(--ta-quiet);
+  color: var(--mj-ink);
+  font-weight: 400;
+}
+.mj-ta-story .mj-ta-time {
+  --mj-ink: var(--ta-accent);
+  color: var(--mj-ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.mj-ta-story .mj-ta-time::after {
+  content: "";
+  flex: 1 1 24px;
+  border-top: 1px solid var(--ta-rule);
+}
+.mj-ta-story .mj-ta-inner {
+  font-size: 0.94em;
+  padding-inline-start: 12px;
+  margin-inline: 4px;
+  border-inline-start: 2px solid var(--ta-accent);
+}
+.mj-ta-story .mj-ta-foot {
+  display: block;
+  white-space: normal;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.mj-ta-story > * + .mj-ta-foot { margin-top: 16px; border-top: 1px solid var(--ta-rule); }
+.mj-ta-story .mj-ta-tabs { display: flex; flex-wrap: wrap; column-gap: 20px; }
+body .mj-ta-story .mj-ta-foot .mj-ta-tab, body #mj-history-reader button.mj-ta-raw {
+  --mj-ink: var(--ta-label, var(--mj-muted));
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0 4px;
+  min-height: 44px;
+  width: auto;
+  border: 0;
+  background: transparent;
+  border-radius: 4px;
+  box-shadow: none;
+  color: var(--mj-ink);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+}
+body .mj-ta-story .mj-ta-foot .mj-ta-tab[aria-expanded="true"] {
+  --mj-ink: var(--ta-accent);
+}
+.mj-ta-story .mj-ta-tab::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.mj-ta-story .mj-ta-tab[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
+.mj-ta-story .mj-ta-panel { display: block; padding: 4px 0 12px; white-space: pre-wrap; }
+.mj-ta-story :is(.mj-ta-people,.mj-ta-notes) { display: grid; gap: 12px; }
+.mj-ta-story :is(.mj-ta-people,.mj-ta-notes) + * { margin-top: 16px; }
+.mj-ta-story .mj-ta-person { display: grid; gap: 4px; }
+.mj-ta-story .mj-ta-name { font-weight: 600; }
+.mj-ta-story :is(.mj-ta-present,.mj-ta-label) {
+  --mj-ink: var(--ta-label);
+  color: var(--mj-ink);
+  font-size: 13px;
+  font-weight: 400;
+}
+.mj-ta-story .mj-ta-present { margin-inline-start: 8px; }
+.mj-ta-story .mj-ta-label { display: block; margin-bottom: 4px; }
+.mj-ta-story .mj-ta-about { --mj-ink: var(--ta-quiet); color: var(--mj-ink); }
+body #mj-history-reader article h3:has(.mj-ta-raw) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+body #mj-history-reader button.mj-ta-raw { flex-shrink: 0; }
