@@ -161,7 +161,7 @@
   async function read(file) {
     const entries = await directory(file);
     const chats = entries.filter(item => item.ext === 'jsonl');
-    if (chats.length !== 1) throw new Error('ZIP 中需要且只能有一份 JSONL 聊天记录');
+    if (chats.length > 1) throw new Error('ZIP 中需要且只能有一份 JSONL 聊天记录');
     const result = { books: [], warnings: [] };
     let ignored = 0;
     for (const item of entries) {
@@ -169,6 +169,7 @@
       if (!item.ext) { ignored++; continue; }
       const bytes = await unpack(file, item);
       if (item.ext === 'jsonl') {
+        if (result.chat) throw new Error('ZIP 中有多份聊天，请一次导入一份');
         result.chat = decode(bytes, item.name);
         if (!result.chat.trim()) throw new Error('ZIP 中的 JSONL 聊天记录为空');
         continue;
@@ -178,6 +179,11 @@
         const content = decode(bytes, item.name);
         try { raw = JSON.parse(content); }
         catch { throw new Error(item.name + ' 不是有效的 JSON'); }
+        if (window.MeijuTavernArchive?.messageList?.(raw)) {
+          if (result.chat) throw new Error('ZIP 中有多份聊天，请一次导入一份');
+          result.chat=content;
+          continue;
+        }
         kind = kindOf(raw);
       }
       if (kind === 'card') {
@@ -193,8 +199,8 @@
         result.books.push(book);
       } else ignored++;
     }
-    if (!result.card) throw new Error('ZIP 中没有找到 PNG 或 JSON 角色卡');
-    if (result.books.length + (result.card.data.character_book?.entries ? 1 : 0) > 32) {
+    if (!result.chat) throw new Error('ZIP 中没有找到 JSON 或 JSONL 聊天记录');
+    if (result.books.length + (result.card?.data.character_book?.entries ? 1 : 0) > 32) {
       throw new Error('关联世界书加上内嵌世界书最多支持 32 本，请减少后重试');
     }
     if (ignored) result.warnings.push('已跳过 ' + ignored + ' 个无关文件');

@@ -43,11 +43,70 @@ export function diaryCheckpoint(store, slotId, entries) {
     return null;
   }
   // Accept valid older counts (including 45), rather than requiring multiples of 20.
-  if (saved && saved.slotId === slot.id && Number.isSafeInteger(saved.count) && saved.count >= BATCH && saved.count <= entries.length &&
-      typeof saved.text === 'string' && saved.text.trim() && saved.text.length <= SUMMARY_CHARS &&
-      validCoverage(saved, entries)) return saved;
+  if (saved && saved.slotId === slot.id && validCheckpoint(saved, entries)) return saved;
   if (saved) erase(store, slot.id);
   return null;
+}
+
+function validCheckpoint(saved, entries) {
+  return saved && Number.isSafeInteger(saved.count) && saved.count >= BATCH && saved.count <= entries.length &&
+    typeof saved.text === 'string' && saved.text.trim() && saved.text.length <= SUMMARY_CHARS &&
+    validCoverage(saved, entries);
+}
+
+// A greater count alone is insufficient: the desktop can summarize recent
+// batches before the old ones. Only upgrade when no covered range is lost.
+function extendsCoverage(next, prior) {
+  if (!prior) return true;
+  const later = new Set(next.later || []), old = prior.later || [];
+  const prefix = next.count - later.size * BATCH;
+  return next.count > prior.count && prefix >= prior.count - old.length * BATCH &&
+    old.every(start => start + BATCH <= prefix || later.has(start));
+}
+
+// Piggyback on the already paired, revision-checked save exchange. Transfer
+// only the derived text and its coverage. Never copy model settings or usage.
+export function exchangeDiarySummary(store, serverId, merged, request, number = null) {
+  const offer = request.diarySummary;
+  if (!merged.slotId || !offer || offer.version !== 1) return;
+  const expected = number == null ? request.slotId : request.remoteId;
+  if (offer.serverId !== serverId || offer.number !== number || offer.slotId !== expected ||
+      (expected != null && expected !== merged.slotId)) return;
+  const slot = store.get('slot', merged.slotId);
+  if (!slot || slot.id !== merged.slotId || slot.revision !== merged.revision) return;
+  const entries = diaryEntries(slot), prior = diaryCheckpoint(store, slot.id, entries);
+  const incoming = offer.checkpoint;
+  const response = merged.diarySummary = { version:1, serverId, slotId:slot.id, number, action:'none' };
+  if (incoming != null) {
+    const from = number == null ? request.diary : request.save?.data?.diary;
+    if (!Array.isArray(from) || !validCheckpoint(incoming, entries) ||
+        !validCheckpoint(incoming, diaryEntries({save:{data:{diary:from}}}))) {
+      response.action = 'stale';
+      return;
+    }
+    if (extendsCoverage(incoming, prior)) {
+      const coordinator = coordinators.get(store);
+      if (coordinator?.pending?.slotId === slot.id || coordinator?.running?.slotId === slot.id) {
+        response.action = 'busy';
+        return;
+      }
+      const { count, later, text, fingerprint } = incoming;
+      store.put(KIND, { id:slot.id, slotId:slot.id, count, later:later || [], text, fingerprint, updatedAt:Date.now() });
+      response.action = 'toPC';
+      return;
+    }
+    if (!extendsCoverage(prior, incoming)) {
+      const same = prior.count === incoming.count && prior.text === incoming.text &&
+        JSON.stringify(prior.later || []) === JSON.stringify(incoming.later || []);
+      response.action = same ? 'unchanged' : 'conflict';
+      return;
+    }
+  }
+  if (prior) {
+    const { count, later, text, fingerprint } = prior;
+    response.action = 'toPhone';
+    response.checkpoint = { count, later:later || [], text, fingerprint };
+  }
 }
 
 export function diarySummaryContext(store, slotId) {

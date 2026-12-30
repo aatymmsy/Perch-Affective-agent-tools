@@ -5,9 +5,9 @@ import { rememberTavernEnd } from './tavern-store.mjs';
 import '../public/conversation-starter.js';
 
 const clone = value => structuredClone(value);
-const internalUser = message => message.role === 'user' && (/^上条回复因输出长度|^这是文件工具/.test(contentText(message.content)) || message.content === globalThis.MeijuConversationStarter.request);
+const internalUser = message => message.role === 'user' && (/^上条回复因输出长度|^这是文件工具/.test(contentText(message.content)) || globalThis.MeijuConversationStarter.isCue(message));
 const turnUser = message => message.role === 'user' && !/^上条回复因输出长度|^这是文件工具/.test(contentText(message.content));
-const realUser = message => turnUser(message) && message.content !== '' && message.content !== globalThis.MeijuConversationStarter.request;
+const realUser = message => turnUser(message) && message.content !== '' && !globalThis.MeijuConversationStarter.isCue(message);
 const tavernState = source => ({ tavernEnd: source.tavernEnd, tavernRecall: source.tavernRecall });
 const problem = text => { throw new Error(text); };
 const failed = session => session.status === 'error' || session.status === 'interrupted';

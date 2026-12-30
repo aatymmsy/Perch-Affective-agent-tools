@@ -97,7 +97,7 @@ function nativeMessages(store, session) {
     const text = contentText(m.content);
     if (m.role === 'user') {
       if (text === DIARY_REQUEST) break;
-      if (!isTurn(m) || text === globalThis.MeijuConversationStarter.request) continue;
+      if (!isTurn(m) || globalThis.MeijuConversationStarter.isCue(m)) continue;
     }
     // A mobile bubble carries a single image. Preserve additional attachments
     // as image-only bubbles without repeating the user's caption.

@@ -133,3 +133,27 @@ test('事实/事件记忆双向同步，忘记标记优先，旧副本不能复�
   assert.ok(r.save.data.localMemory.records.some(m => m.key === keep.sourceKey)); assert.ok(!r.save.data.localMemory.records.some(m => m.key === 'forgot')); assert.ok(store.list('memory').some(m => m.sourceKey === 'mobile-fact'));
   assert.deepEqual(store.get('session', session.id).system, before); assert.equal(store.list('memory').filter(m => m.sourceKey === 'mobile-fact').length, 1);
 });
+
+test('编号存档按角色合并两端分别改动的局部书开关，同名不同卡不混用', async t=>{
+  const {store}=setup(t);
+  const {Card}=await import('../src/tavern-codecs.mjs');
+  const {tavernCardKey}=await import('../src/persona.mjs');
+  const {localBookList,updateLocalBook}=await import('../src/tavern-store.mjs');
+  const book={name:'园艺',entries:[{content:'规则',constant:true}]};
+  const save=fixture(3,[]);
+  save.data.prompts[tavernCardKey]={data:{name:'阿梨',description:'花店',character_book:book},meiju:{books:[book]}};
+  const phone=structuredClone(save);
+  const slot=store.importSave(save);
+  const state=updateLocalBook(store,slot.id,{revision:slot.revision,key:'embedded',enabled:false});
+  Card.setBook(phone.data.prompts[tavernCardKey],'attached-0',false);
+  const merged=reconcile(store,3,{save:phone,remoteId:slot.id,baseRevision:state.revision},'phone');
+  const flags=()=>localBookList(store.get('slot',slot.id)).books.map(b=>b.enabled);
+  assert.deepEqual(flags(),[false,false]);
+  assert.deepEqual(Card.localBooks(merged.save.data.prompts[tavernCardKey]).map(b=>b.enabled),[false,false]);
+  const another=structuredClone(merged.save);
+  const record=another.data.prompts[tavernCardKey];
+  record.data.description='另一家店';
+  Card.setBook(record,'embedded',true);
+  const result=reconcile(store,3,{save:another,remoteId:slot.id,baseRevision:merged.revision},'phone');
+  assert.equal(flags()[0],result.save.data.prompts[tavernCardKey].data.description==='另一家店');
+});

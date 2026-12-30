@@ -30,21 +30,28 @@
     let archive, card, entries, preset, extra = [], warnings = [], embedded = null;
     const intro = element('div',null,'mh-intro');
     intro.append(element('h3','接着上次的话聊'),
-      element('p','选择酒馆导出的 JSONL 聊天记录，再选原角色卡。也可以一次选择 ZIP，内含一份聊天、一张卡，以及可选的预设和世界书。'),
+      element('p','选择 JSON 或 JSONL 聊天记录，可选配原角色卡。也可以选择含一份聊天的 ZIP，角色卡、预设和世界书都可选。'),
       line('保存在新槽位','当前分支原文和总结'),
       line('每轮发给模型','近期对话和相关旧事'));
     const preview = element('div',null,'mt-preview');
-    const picker = choose('选择 JSONL 或 ZIP', async file => {
+    const picker = choose('选择 JSON、JSONL 或 ZIP', async file => {
       const header = new Uint8Array(await file.slice(0,4).arrayBuffer());
       const zip = /\.zip$/i.test(file.name) || header[0] === 80 && header[1] === 75;
       const batch = zip ? await window.MeijuTavernBundle.read(file) : {
-        chat:new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()), books:[], warnings:[]
+        chat:window.MeijuTavernCard.decode(new Uint8Array(await file.arrayBuffer())), books:[], warnings:[]
       };
       const parsed = window.MeijuTavernArchive.parse(batch.chat);
       if (!parsed.rows.length) throw new Error('存档里没有可继续的聊天消息');
       entries = await tavern.library('list');
       archive = parsed; card = batch.card; preset = batch.preset;
       extra = batch.books || []; warnings = batch.warnings || [];
+      if (!card) {
+        let value;
+        try { value=JSON.parse(batch.chat); } catch { /* JSONL */ }
+        const source=value?.data || value;
+        const embedded=source?.card || source?.character_card || (typeof source?.character==='object' && source.character);
+        if(embedded) card=window.MeijuTavernCard.parse(embedded,archive.character);
+      }
       if (!card && tavern.current()?.data && archive.character === tavern.current().data.name)
         card = {data:tavern.current().data, name:tavern.current().data.name};
       intro.hidden = true; picker.textContent = '换存档';
@@ -56,16 +63,16 @@
       card = next; showCard();
     });
     const presetPicker = choose('添加预设',async file=>{
-      preset = window.MeijuTavernPreset.parse(await file.text(),file.name);
+      preset = window.MeijuTavernPreset.parse(window.MeijuTavernCard.decode(new Uint8Array(await file.arrayBuffer())),file.name);
       showPresets('pack');
     });
     const bookPicker = choose('添加世界书',async file=>{
       let raw;
-      try { raw = JSON.parse((await file.text()).replace(/^\uFEFF/,'')); }
+      try { raw = JSON.parse((window.MeijuTavernCard.decode(new Uint8Array(await file.arrayBuffer()))).replace(/^\uFEFF/,'')); }
       catch (_) { throw new Error('请选择酒馆世界书 JSON'); }
       const source = raw?.character_book ?? raw?.data?.character_book ?? (raw?.data?.entries ? raw.data : raw);
-      if (!source?.entries) throw new Error('文件中没有世界书条目');
-      const item = {...source,name:source.name || file.name.replace(/\.json$/i,'')};
+      if (!Array.isArray(source) && !source?.entries) throw new Error('文件中没有世界书条目');
+      const item = {...(Array.isArray(source)?{entries:source}:source),name:source.name || file.name.replace(/\.json$/i,'')};
       if (extra.length + Number(!!embedded) >= 32) throw new Error('当前槽位最多支持 32 本世界书');
       if (!tavern.bookFor({name:card?.name || '角色',character_book:item},user.value)) throw new Error('世界书没有可用的条目');
       extra.push(item); showBooks();
@@ -78,7 +85,7 @@
     const apply = button('导入新槽位',run(commit),'mt-save');
     let menu, bookToggle, selectedBooks = [];
     function showCard() {
-      const title = element('strong',card?.name || '尚未选择角色卡');
+      const title = element('strong',card?.name || (archive.character || '角色')+' · 沿用聊天记录，可补充角色卡');
       cardPicker.textContent = card ? '更换角色卡' : '选择角色卡';
       cardRow.replaceChildren(title,cardPicker);
       const here = tavern.current()?.data;
@@ -91,7 +98,7 @@
       try { if (card) embedded = tavern.bookFor(card.data, user.value); }
       catch (e) { caution.textContent = '将跳过无法读取的内嵌世界书。' + e.message; }
       showBooks();
-      apply.disabled = !card;
+      apply.disabled = !archive;
     }
     function showPresets(value) {
       const rows = choices(entries);
@@ -165,18 +172,19 @@
       actions.replaceChildren(picker,apply);
     }
     async function commit() {
-      if (!card || !archive) throw new Error('请先选择存档与角色卡');
+      if (!archive) throw new Error('请先选择聊天记录');
+      const selected=card || window.MeijuTavernCard.parse({name:archive.character||'角色',description:'根据已有对话延续人物身份、关系和说话方式。'});
       if (!refresh()) throw new Error('请检查总结分界');
       const books = extra.filter((_,i)=>selectedBooks[i].checked);
       if (books.length + Number(!!bookToggle?.checked)>32) throw new Error('请减少世界书数量');
       const archiveValue = {...archive,manualBoundary:archive.boundary !== boundary.valueAsNumber,boundary:boundary.valueAsNumber};
       const packed = menu.value === 'pack';
       const presetId = packed ? newId() : menu.value;
-      const draft = {data:card.data,spec:card.raw?.spec,user:user.value,greeting:-1,
+      const draft = {data:selected.data,spec:selected.raw?.spec,user:user.value,greeting:-1,
         archive:archiveValue,books,withBook:!!bookToggle?.checked,presetId};
       if (packed) await tavern.library('save',presetId,preset);
       try {
-        await window.MeijuMobileHome.createSlot(card.name,draft);
+        await window.MeijuMobileHome.createSlot(selected.name,draft);
         dialog.close();
       } catch (e) {
         if (packed && !e.meijuSlotSaved) await tavern.library('delete',presetId).catch(()=>{});

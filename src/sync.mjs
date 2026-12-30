@@ -3,15 +3,17 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import { readFileSync, createReadStream, statSync } from 'node:fs';
 import { hash, id, hasSaveFile, phoneSlotNumber } from './store.mjs';
+import {isSpace, exchangeSpace, registerSpace, profileForPhone, updatePhoneOverride} from './chat-spaces.mjs';
 import { reconcile } from './auto-sync.mjs';
+import { exchangeDiarySummary } from './diary-summary.mjs';
 import { startDiscovery, DISCOVERY_PORT } from './lan-discovery.mjs';
 import { syncChatSetting } from './chat-settings-sync.mjs';
-import { worldInfoSnapshot } from './world-info-library.mjs';
+import { worldInfoSnapshot, updateWorldInfo } from './world-info-library.mjs';
 import { tavernCardKey } from './persona.mjs';
 import { historyIndex, getHistory, mergeHistory } from './chat-history.mjs';
 
-// Unnumbered desktop imports are kept off the phone's pairing page as well as
-// out of automatic reconciliation. Numbered Android backups keep their binding.
+// Preserve legacy pairing and game reconciliation. Independent chats have
+// their own directory for clients that support them.
 const desktopOnly = (store, slot) => store.isDesktopPlaceholder(slot) ||
   (!!slot?.save?.data?.prompts?.[tavernCardKey]?.data && phoneSlotNumber(slot) == null);
 
@@ -81,6 +83,21 @@ export class SyncService {
         const body = await readJSON(req, (setting[1] === 'preset' ? 20 : 15) * 1024 * 1024);
         return json(res, 200, syncChatSetting(this.store, this.serverId, setting[1], body));
       }
+      // A paired phone may change switches only. The library contents and
+      // additions/deletions are still owned by the desktop.
+      if (req.method === 'POST' && path === '/v1/world-info') {
+        const {serverId, changes} = await readJSON(req,16384);
+        if (serverId !== this.serverId || !Array.isArray(changes) || changes.length > 32 ||
+            changes.some(c=>typeof c?.id!=='string' || c.id.length>128 || typeof c.enabled!=='boolean'))
+          throw Error('世界书开关同步请求无效');
+        this.store.transaction(()=>{
+          for (const c of changes) {
+            const book = this.store.get('world_info', c.id);
+            if (book && book.enabled !== c.enabled) updateWorldInfo(this.store, c.id, {enabled:c.enabled});
+          }
+        });
+        return json(res,200,{version:1,serverId:this.serverId,...worldInfoSnapshot(this.store)});
+      }
       if (req.method === 'GET' && path === '/v1/world-info') {
         return json(res, 200, { version: 1, serverId: this.serverId, ...worldInfoSnapshot(this.store, url.searchParams.get('revision')) });
       }
@@ -103,22 +120,37 @@ export class SyncService {
         }
         if (req.method === 'GET') return json(res, 200, this.voice.view(job));
       }
-      if (req.method === 'GET' && path === '/v1/sync-request') return json(res, 200, { request: this.request && !this.completed.has(device.id) && Date.now() - this.request.timestamp < 300000 ? this.request : null });
+      if (req.method === 'GET' && path === '/v1/sync-request') return json(res, 200, { chatSpaces:1, diarySummaries:1, request: this.request && !this.completed.has(device.id) && Date.now() - this.request.timestamp < 300000 ? this.request : null });
       if (req.method === 'POST' && path === '/v1/sync-complete') {
         const body = await readJSON(req, 50000);
         if (body.id && body.id === this.request?.id) this.completed.add(device.id);
         this.lastResult = { id: body.id || null, timestamp: Date.now(), device: device.name, result: body.result };
         return json(res, 200, { ok: true });
       }
+      if (req.method === 'POST' && path === '/v1/role-override')
+        return json(res,200,updatePhoneOverride(this.store,this.serverId,await readJSON(req,128*1024*1024)));
+      if (path === '/v1/chat-spaces') {
+        if (req.method === 'GET') return json(res,200,{serverId:this.serverId, spaces:this.store.list('slot')
+          .filter(s=>isSpace(this.store,s)).map(({id,name,revision})=>({id,name,revision}))});
+        if (req.method === 'POST') {
+          const body = await readJSON(req,128*1024*1024);
+          const merged = exchangeSpace(this.store,body);
+          exchangeDiarySummary(this.store,this.serverId,merged,body);
+          return json(res,200,merged);
+        }
+      }
+      if (req.method === 'POST' && path === '/v1/chat-spaces/register')
+        return json(res,200,registerSpace(this.store,device,await readJSON(req,128*1024*1024)));
       if (req.method === 'GET' && path === '/v1/slots') return json(res, 200, this.store.list('slot').filter(s => !desktopOnly(this.store,s)).map(s => ({ id: s.id, name: s.name, phoneSlot: phoneSlotNumber(s), occupied: hasSaveFile(s.save), revision: s.revision, updatedAt: s.updatedAt })));
       // A paired device can transfer message snapshots only after reconciling
       // this numbered slot. Recheck the binding after reading each upload.
-      const chats = path.match(/^\/v1\/chat-history\/([1-9]|10)\/([\w-]+)(?:\/([\w.-]{1,160}))?$/);
+      const chats = path.match(/^\/v1\/chat-history\/([1-9]|10|space)\/([\w-]+)(?:\/([\w.-]{1,160}))?$/);
       if (chats) {
         const [, number, slotId, id] = chats;
         const valid = () => {
           const slot = this.store.get('slot',slotId);
-          return slot && phoneSlotNumber(slot) === Number(number) && !this.store.isDesktopPlaceholder(slot) && slot.revision === url.searchParams.get('revision');
+          return slot && slot.id===slotId && (number==='space' ? isSpace(this.store,slot) :
+            phoneSlotNumber(slot) === Number(number) && !this.store.isDesktopPlaceholder(slot)) && slot.revision === url.searchParams.get('revision');
         };
         if (!valid()) return json(res,409,{error:'槽位已变化，请重新同步聊天记录'});
         if (req.method === 'GET') {
@@ -134,7 +166,13 @@ export class SyncService {
         return json(res,405,{error:'聊天记录操作无效'});
       }
       const automatic = path.match(/^\/v1\/reconcile\/([1-9]|10)$/);
-      if (automatic && req.method === 'POST') return json(res, 200, reconcile(this.store, Number(automatic[1]), await readJSON(req), device.id));
+      if (automatic && req.method === 'POST') {
+        const body=await readJSON(req,128*1024*1024);
+        const merged=reconcile(this.store,Number(automatic[1]),body,device.id,body.chatSpaces===1 ? isSpace : undefined);
+        if (body.chatSpaces===1 && merged.slotId) merged.profile=profileForPhone(this.store.get('slot',merged.slotId));
+        exchangeDiarySummary(this.store,this.serverId,merged,body,Number(automatic[1]));
+        return json(res,200,merged);
+      }
       const missing = path.match(/^\/v1\/bootstrap\/([1-9]|10)$/);
       if (missing && req.method === 'POST') {
         const body = await readJSON(req);

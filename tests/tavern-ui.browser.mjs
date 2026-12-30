@@ -190,5 +190,5 @@ test('预览期间切换了会话时放弃写入，可返回后重新导入', as
   await button(page,'返回').click();
   await waitClosed(page);
   await page.evaluate(()=>ui.openImport());
-  await button(page,'选择 JSONL 或 ZIP').waitFor();
+  await button(page,'选择 JSON、JSONL 或 ZIP').waitFor();
 });

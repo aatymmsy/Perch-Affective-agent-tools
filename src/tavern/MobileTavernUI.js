@@ -111,7 +111,7 @@
           book = input(true, 'checkbox');
           preview.append(field('内嵌世界书 · ' + checked.entries.length + ' 条', book));
         }
-        if (checked?.skipped) preview.append(element('p', '另有 ' + checked.skipped + ' 条超出世界书单次预算或缺少正文。原卡会完整保留，这些条目不参与聊天。'));
+        if (checked?.skipped) preview.append(element('p', '另有 ' + checked.skipped + ' 条超过单条导入上限或缺少正文。原卡会完整保留，这些条目不参与聊天。'));
       } catch (e) {
         preview.append(element('p', '此卡的世界书无法载入，将只使用角色设定。' + e.message, 'mt-error'));
       }
@@ -276,7 +276,7 @@
       entries = await tavern.library('list');
       // Do not expose the file input until the preset library is ready.
       const picker = choose('导入 JSON', async file => {
-        const draft = window.MeijuTavernPreset.parse(await file.text(), file.name);
+        const draft = window.MeijuTavernPreset.parse(window.MeijuTavernCard.decode(new Uint8Array(await file.arrayBuffer())), file.name);
         show('', draft);
       });
       menu = select([...choices(entries), ['draft', '新预设 · 未保存']], current.presetId);

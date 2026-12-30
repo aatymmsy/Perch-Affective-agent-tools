@@ -66,7 +66,7 @@
 
   const files = {
     card: ['.png,.json,.txt,.md,.markdown'],
-    import: ['.jsonl,.zip', '.png,.json,.txt,.md,.markdown', '.json', '.json'],
+    import: ['.json,.jsonl,.zip', '.png,.json,.txt,.md,.markdown', '.json', '.json'],
     presets: ['.json']
   };
   function prepareDialog(dialog, host) {
@@ -85,7 +85,7 @@
     if (host.view === 'card' || host.view === 'import') {
       const label = document.createElement('span');
       label.className = 'mt-desktop-scope';
-      label.textContent = '新建电脑槽位，不绑定手机编号';
+      label.textContent = '新建独立聊天空间，随进度同步到手机';
       dialog.querySelector('header').append(label);
     }
   }

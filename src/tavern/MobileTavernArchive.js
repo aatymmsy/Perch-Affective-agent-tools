@@ -218,16 +218,56 @@
     return { summaries: [...seen.values()], states: readStates(records, tables) };
   }
 
+  function messageList(value) {
+    if (Array.isArray(value)) return value;
+    if (!object(value)) return;
+    for (const key of ['messages','chat','history','chat_history','conversation','conversationHistory','rows','对话','聊天记录']) {
+      if (Array.isArray(value[key])) return value[key];
+      if (Array.isArray(value[key]?.messages)) return value[key].messages;
+    }
+    if (value.data) return messageList(value.data);
+  }
+  function normalizeRow(row) {
+    const sender = row.role ?? row.from ?? row.sender ?? row.author?.role ?? row.type ?? row['角色'];
+    const label = string(sender).toLowerCase();
+    const role = ['user','human','me','player','用户','我','玩家'].includes(label) ? 'user' :
+      ['assistant','model','bot','ai','char','character','gpt','助手','角色','机器人'].includes(label) ? 'assistant' : row.role;
+    const raw = row.mes ?? row.content ?? row.text ?? row.message ?? row.value ?? row.parts ?? row['内容'];
+    const body=Array.isArray(raw) ? raw.map(p=>typeof p==='string'?p:
+      (!p?.type || ['text','input_text','output_text'].includes(p.type)) ? string(p?.text) : '').filter(Boolean).join('\n') :
+      object(raw) ? string(raw.text) : raw;
+    const flag=row.is_user ?? row.isUser;
+    const is_user=flag===1 || flag==='true' ? true : flag===0 || flag==='false' ? false : flag;
+    return {...row,role,is_user,mes:body,name:row.name || row.author?.name};
+  }
   function parse(text) {
-    if (typeof text !== 'string') throw new Error('请选择酒馆导出的 JSONL 聊天存档');
+    let raw=text;
+    if (typeof text==='string') {
+      const clean=text.replace(/^\uFEFF/,'').trim();
+      try {raw=JSON.parse(clean);}
+      catch {
+        raw=[];
+        for(const [index,line] of text.split(/\r?\n/).entries()){
+          if(!line.trim()) continue;
+          try {raw.push(JSON.parse(line.trim()));}
+          catch {throw new Error('存档第 '+(index+1)+' 行 JSON 损坏，请检查文件内容');}
+        }
+      }
+    }
+    if (!object(raw) && !Array.isArray(raw)) throw Error('请选择聊天记录 JSON 或 JSONL');
+    const batch=messageList(raw);
+    const source=batch || [raw];
     const rows = [], warnings = [];
+    const meta=object(raw?.data) ? raw.data : raw;
     let header, floor = -1, character = '', user = '';
-    for (const [index, line] of text.split(/\r?\n/).entries()) {
-      if (!line.trim()) continue;
-      let row;
-      try { row = JSON.parse(line.trim()); }
-      catch { throw new Error('存档第 ' + (index + 1) + ' 行 JSON 损坏，请重新导出'); }
-      if (!object(row)) throw new Error('第 ' + (index + 1) + ' 行不是酒馆消息');
+    if(batch && object(meta)){
+      character=name(meta.character_name || meta.characterName || meta.character?.name);
+      user=name(meta.user_name || meta.userName);
+      if(meta.chat_metadata && !source[0]?.chat_metadata)header=meta;
+    }
+    for (const [index, item] of source.entries()) {
+      if (!object(item)) throw new Error('第 ' + (index + 1) + ' 行不是聊天消息');
+      const row = normalizeRow(item);
       if (row.chat_metadata != null || (row.user_name != null || row.character_name != null) && row.mes == null) {
         if (header || floor >= 0) throw new Error('检测到多个聊天存档，请一次导入一份');
         header = row;
@@ -239,7 +279,7 @@
       else character = name(row.name) || character;
       rows.push(result);
     }
-    if (!rows.length) throw new Error('未找到可续聊的消息，请选择酒馆导出的 JSONL 存档');
+    if (!rows.length) throw new Error('未找到可续聊的消息，请检查 JSON 或 JSONL 中的发言人和正文');
     const memory = header?.chat_metadata?.yuzukiMemory;
     const { summaries, states } = readMemory(memory);
     const ranges = summaries.filter(s => !s.foreign && s.kind === 'main' && s.content).flatMap(s => s.ranges);
@@ -274,5 +314,5 @@
     return { boundary, recent: archive.rows.filter(row => row.floor > boundary), warnings };
   }
 
-  window.MeijuTavernArchive = Object.freeze({ parse, split });
+  window.MeijuTavernArchive = Object.freeze({ parse, split, messageList });
 })();

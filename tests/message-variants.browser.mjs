@@ -96,6 +96,36 @@ test('旧回复可重新输出，待生成保留原文并锁定，键盘前后�
   if(process.env.MEIJU_UI_ARTIFACTS){mkdirSync(process.env.MEIJU_UI_ARTIFACTS,{recursive:true});await page.screenshot({path:join(process.env.MEIJU_UI_ARTIFACTS,'desktop-message-variants-1280.png')});}
 });
 
+test('真实聊天渲染在重新生成和刷新后仅将角色的单星号描写与括号同色', async t => {
+  const {page,harness,session}=await open(t);
+  const reply='（看向窗外）*雨停了。*“**走吧**！”\n```text\n*代码示例*\n```';
+  harness.replyText=reply;
+  await action(page,'a1','regenerate').click();
+  await page.locator('[data-message-id="a1"] .message-version-index').filter({hasText:'2 / 2'}).waitFor();
+  const content=body(page,'a1');
+  const check=async () => {
+    assert.equal((await content.innerText()).trim(),'（看向窗外）雨停了。“走吧！”');
+    assert.deepEqual(await content.locator('.mj-reading-parenthetical').allTextContents(),['（看向窗外）','雨停了。']);
+    assert.equal((await page.locator('[data-message-id="a1"] .chat-code').innerText()).trim(),'*代码示例*');
+  };
+  await check();
+  assert.equal(session.messages.at(-1).content,reply);
+  await page.reload();
+  await check();
+  for (const theme of ['light','dark','image']) {
+    const [aside,thought,dialogue]=await content.evaluate((body,theme)=>{
+      document.documentElement.dataset.theme=theme;
+      const quiet=body.querySelectorAll('.mj-reading-parenthetical');
+      return [...quiet,body.querySelector('.mj-reading-prose')].map(node=>getComputedStyle(node).color);
+    },theme);
+    assert.equal(thought,aside);
+    assert.notEqual(thought,dialogue);
+  }
+  await page.fill('#chat-input','*这是我说的*');
+  await page.click('#send');
+  assert.equal(await body(page,'u-new').innerText(),'*这是我说的*');
+});
+
 test('编辑保留原图并从旧输入重生，当前草稿与尚未发送附件不进入修改请求', async t => {
   const {page,harness,session}=await open(t);
   await page.locator('#chat-input').fill('还没发出的草稿');

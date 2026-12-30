@@ -32,8 +32,6 @@ test('槽位匹配看数字而非名称；不接受错位覆盖或生成中的�
   assert.equal(store.importSave(fixture(5,'更新')).id,a.id);
   const before=structuredClone(store.list('slot'));
   assert.throws(()=>store.importSave(fixture(5),b.id),/槽位号与目标不一致/);
-  assert.throws(()=>store.importSave({...fixture(5),slotId:'5'}),/有效的手机槽位号/);
-  assert.throws(()=>store.importSave({...fixture(5),slotId:11}),/有效的手机槽位号/);
   assert.deepEqual(store.list('slot'),before);
   store.put('session',{id:id(),slotId:a.id,status:'running'});
   assert.throws(()=>store.importSave(fixture(5)),/生成中的会话/);
@@ -76,4 +74,48 @@ test('HTTP 重导入保持唯一同步目标、原配对与会话，新建会话
   assert.equal(slots.filter(s=>s.phoneSlot===5).length,1);assert.equal(slots.find(s=>s.phoneSlot===5).id,first.id);
   assert.equal((await api('/state')).sessions.find(s=>s.id===session.id).slotId,first.id);
   assert.match((await api('/sessions',{slotId:first.id})).system[3].content,/HTTP 新人设/);
+});
+
+test('非标准编号、没有编号和不完整的 JSON 不覆盖同号手机游戏存档',async t=>{
+  const {store}=setup(t),original=store.importSave(fixture(5));
+  const {importJSON}=await import('../src/json-import.mjs');
+  const ids=new Set();
+  for(const save of [fixture('5'),fixture(11),fixture(undefined),
+    {slotId:5,data:{gameData:{version:'1.0.0'},diary:['单独日记']}},
+    {slotId:5,prompts:{主角:'长人设'.repeat(34000)}}]){
+    const {id,phoneSlot,replaced}=importJSON(store,{save,filename:'外部文件.json'},{},[]);
+    assert.equal(phoneSlot,null);
+    assert.equal(replaced,false);
+    ids.add(id);
+  }
+  assert.equal(ids.size,5);
+  assert.deepEqual(store.get('slot',original.id),original);
+  assert.throws(()=>importJSON(store,{save:'{"not_json":}'}, {},[]),/JSON 语法/);
+  assert.throws(()=>importJSON(store,{save:{unknown:1}}, {},[]),/角色卡字段/);
+  assert.equal(store.list('slot').length,6);
+});
+
+test('通用 JSON 导入识别角色卡、单条或嵌套聊天、JSONL，聊天可以独立使用',async t=>{
+  const {store}=setup(t);
+  const {importJSON}=await import('../src/json-import.mjs');
+  const {getTavern}=await import('../src/tavern-store.mjs');
+  const add=save=>importJSON(store,{save,filename:'新聊天.json'},{},[]);
+  const card=add({角色卡:{角色名:'小青',人设:'青色',开场白:'早呀'}});
+  assert.equal(card.kind,'card');
+  assert.equal(getTavern(store,card.id).data.description,'青色');
+  for (const save of [
+      [{isUser:false,text:'你好'}],{角色:'助手',内容:'你好'},
+      {data:{history:[{from:'human',value:'早'},{from:'gpt',value:'你好'}]}},
+      '\uFEFF{"messages":[{"role":"model","parts":[{"text":"你好"}]}]}',
+      '{"character_name":"小冬"}\n{"is_user":false,"mes":"你好"}',
+      {character:{name:'小秋',description:'秋日'},chat:[{author:{role:'assistant'},content:[{type:'text',text:'你好'}]}]}
+  ]){
+    const result=add(save);
+    assert.equal(result.kind,'chat');
+    const tavern=getTavern(store,result.id);
+    assert.equal(tavern.archive.rows.at(-1).content,'你好');
+    if (save.character) assert.equal(tavern.data.description,'秋日');
+    assert.ok(store.get('session',result.sessionId));
+  }
+  assert.equal(store.list('slot').length,7);
 });

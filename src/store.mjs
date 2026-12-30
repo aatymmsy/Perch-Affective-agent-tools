@@ -104,7 +104,7 @@ export class Store {
   }
   // Older desktop workspaces reserved a phone number before any mobile
   // game was imported. A diary, persona or conversation does not supply the
-  // missing game state. Keep these spaces off the paired device.
+  // missing game state. Sync them as independent chats, separate from numbered game saves.
   isDesktopPlaceholder(slot) {
     const data = slot?.save?.data, game = data?.gameData;
     if (game?.version !== '1.0.0' || Object.keys(game).length !== 1) return false;
@@ -181,13 +181,12 @@ export class Store {
     this.notify({ kind: 'slot', id: slot.id });
     return result;
   }
-  importSave(save, slotId) {
+  importSave(save, slotId, filename = '', {independent=false} = {}) {
     validateSave(save);
-    const number = phoneSlotNumber({ save });
-    // A local Tavern slot has no phone counterpart. Reimport its exported save
+    const number = independent ? null : phoneSlotNumber({ save });
+    // A local Tavern slot has no numbered game counterpart. Import its save
     // under a fresh UUID, without claiming or replacing a numbered phone slot.
-    const localCard = save.slotId === null && save.data.prompts?.[tavernCardKey]?.data;
-    if (!number && !slotId && !localCard) throw new Error('文件没有有效的手机槽位号（1–10），无法确定覆盖目标');
+    const localCard = !number && save.data.prompts?.[tavernCardKey]?.data;
     return this.transaction(() => {
       const matches = number ? this.list('slot').filter(s => phoneSlotNumber(s) === number) : [];
       if (matches.length > 1) throw new Error('存在重复手机槽位，请重启桌面 Agent 完成旧数据修复后再导入');
@@ -197,7 +196,7 @@ export class Store {
       if (matches.length && prior?.id !== matches[0].id) throw new Error('该手机槽位已有对应空间，不能创建重复绑定');
       if (prior && this.list('session').some(s => s.slotId === prior.id && (s.status === 'running' || this.hasActiveChatStage(s.id)))) throw new Error('该槽位仍有生成中的会话，请停止或等待完成后导入');
       if (prior) this.backup(prior, 'before-import');
-      const name = prior?.name || (localCard ? String(localCard.name || '酒馆角色').slice(0,100) : `手机槽位 ${number}`);
+      const name = prior?.name || (number ? `手机槽位 ${number}` : String(localCard?.name || save.name || filename || '导入的聊天').slice(0,100));
       return this.put('slot', { ...(prior || {}), id: prior?.id || id(), phoneSlot: number, name, revision: id(), updatedAt: Date.now(), importedAt: Date.now(), persona: '', personaKey: null, save: structuredClone(save) });
     });
   }

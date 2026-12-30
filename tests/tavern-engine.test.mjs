@@ -67,7 +67,8 @@ test('角色卡按标记组装，各书独立匹配，采样仅覆盖本轮请�
     '阿简来啦。', '小梨说话示例', '小梨给阿简的卡内白山茶', '阿简的附带书', '等待阿简行动']) {
     assert.equal(body.split(line).length - 1, 1, line);
   }
-  assert.doesNotMatch(body, /作者备注|脚本不执行|过长|松树未匹配|仅重抽|仅续聊|工具运行环境/);
+  assert.ok(body.includes('过长'.repeat(6100)));
+  assert.doesNotMatch(body, /作者备注|脚本不执行|松树未匹配|仅重抽|仅续聊|工具运行环境/);
   assert.ok(body.indexOf('阿简已到店') < body.indexOf('白山茶还在吗'));
   assert.equal(request.tools, undefined);
   assert.equal(request.profile.temperature, 0);
@@ -192,7 +193,7 @@ test('替换同槽角色卡后旧会话仍是原来的快照，不串入新角�
   assert.match(text(calls[0]), /预设开头 小梨/);
 });
 
-test('全局用户设定只进入聊天上下文，普通、酒馆、重抽和临时聊天均带一张参考图', async t => {
+test('全局用户设定仅用于聊天，普通和酒馆首轮带图、续轮及其重抽仅保留文字，支持手动重发', async t => {
   const { store, slot, send, agent, calls, change, view } = setup(t);
   const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
   const description = '一位旅行者 {{lastMessage}} $&';
@@ -208,7 +209,13 @@ test('全局用户设定只进入聊天上下文，普通、酒馆、重抽和�
   await send('你好');
   await send('');
   await change(view().messages.length - 1);
-  for (const call of calls) visible(call.messages);
+  const textOnly = messages => {
+    assert.equal(messages.some(m => Array.isArray(m.content)), false);
+    assert.equal(JSON.stringify(messages).split(description).length, 2);
+  };
+  visible(calls[0].messages);
+  textOnly(calls[1].messages);
+  textOnly(calls[2].messages);
   assert.equal(calls[1].messages.findLast(m => m.role !== 'system').content, '');
   assert.doesNotMatch(JSON.stringify(view()), /旅行者|image\/png/);
   const other = store.createSlot('其他');
@@ -221,7 +228,11 @@ test('全局用户设定只进入聊天上下文，普通、酒馆、重抽和�
   assert.match(text(calls.at(-1)), /内嵌【用户人设】/);
   selectTavernPreset(store, slot.id, '');
   await agent.run(session.id, '下午好');
+  textOnly(calls.at(-1).messages);
+  await agent.run(session.id, '再看看照片', undefined, {resendReferences:true});
   visible(calls.at(-1).messages);
+  await agent.run(session.id, '聊聊今天吧');
+  textOnly(calls.at(-1).messages);
   const history = [{role:'user',content:'临时'}];
   visible(prepareTavernTemporary(store, { slot:other, body:{persona:'临时角色'}, profile, history,
     messages:[{role:'system',content:'临时角色'},...history] }).messages);
@@ -251,4 +262,73 @@ test('网关明确拒绝空输入时仅在请求副本补充续写指令，其�
   assert.equal(messages.at(-1).content, '');
   await assert.rejects(completion(profile, '', messages), /HTTP 400/);
   assert.equal(calls.length, 3);
+});
+
+test('覆盖人设时默认保留局部书，同名全局书独立开关，重合内容只出现一次', async t=>{
+  const {store,slot,agent,calls}=setup(t);
+  const {localBookList,updateLocalBook}=await import('../src/tavern-store.mjs');
+  const {importWorldInfo,updateWorldInfo}=await import('../src/world-info-library.mjs');
+  const {book}=importWorldInfo(store,{name:'城南',content:JSON.stringify({entries:[
+    {...card.character_book.entries[0]}, {constant:true,content:'全局心理描写'}
+  ]})});
+  store.updatePersona(slot.id,'name: 安琪\ndescription: 云端来客','普通');
+  const session=createSession(store,slot.id,profile,TOOLS);
+  let state=localBookList(store.get('slot',slot.id));
+  const toggle=(key,enabled)=>state=updateLocalBook(store,slot.id,{revision:state.revision,key,enabled});
+  const check=async(local,attached,global)=>{
+    await agent.run(session.id,'白山茶还在吗？');
+    const body=text(calls.at(-1));
+    assert.match(body,/云端来客/);
+    assert.doesNotMatch(body,/花店的店长|来啦。|仅重抽提示|本轮成人文风/);
+    assert.equal((body.match(/卡内白山茶/g)||[]).length,Number(local||global));
+    assert.equal(body.includes('过长'),local);
+    assert.equal(body.includes('附带书'),attached);
+    assert.equal(body.includes('全局心理描写'),global);
+  };
+  assert.deepEqual(state.books.map(b=>[b.key,b.enabled]),[['embedded',true],['attached-0',true]]);
+  await check(true,true,true);
+  const stale=state.revision;
+  toggle('embedded',false);
+  assert.throws(()=>updateLocalBook(store,slot.id,{revision:stale,key:'embedded',enabled:true}),/已变化/);
+  await check(false,true,true);
+  toggle('attached-0',false);
+  updateWorldInfo(store,book.id,{enabled:false});
+  await check(false,false,false);
+  toggle('embedded',true);
+  await check(true,false,false);
+  selectTavernPreset(store,slot.id,'');
+  await check(true,false,false);
+});
+
+test('导入时明确取消卡内书后，覆盖人设仍保留该选择，可以重新勾选', async t=>{
+  const {store,slot,agent,calls}=setup(t,{withBook:false,books:[],preset:null});
+  const {localBookList,updateLocalBook}=await import('../src/tavern-store.mjs');
+  store.updatePersona(slot.id,'云端来客','普通');
+  const session=createSession(store,slot.id,profile,TOOLS);
+  const state=localBookList(store.get('slot',slot.id));
+  assert.equal(state.books[0].enabled,false);
+  await agent.run(session.id,'白山茶');
+  assert.doesNotMatch(text(calls[0]),/卡内白山茶/);
+  updateLocalBook(store,slot.id,{revision:state.revision,key:'embedded',enabled:true});
+  await agent.run(session.id,'白山茶');
+  assert.match(text(calls[1]),/卡内白山茶/);
+});
+
+test('旧覆盖会话可用同一张卡的局部书，替换卡后不会串入新书', async t=>{
+  const {store,slot,agent,calls}=setup(t);
+  store.updatePersona(slot.id,'云端来客','普通');
+  const legacy=createSession(store,slot.id,profile,TOOLS);
+  delete legacy.localBookIdentity;
+  store.put('session',legacy);
+  await agent.run(legacy.id,'白山茶');
+  assert.match(text(calls.at(-1)),/卡内白山茶/);
+  const fresh=createSession(store,slot.id,profile,TOOLS);
+  const replacement=store.get('slot',slot.id);
+  replacement.importedAt=Date.now()+1;
+  replacement.save.data.prompts[tavernCardKey].data.character_book.entries=[{constant:true,content:'别的角色独有规则'}];
+  store.put('slot',replacement);
+  for (const previous of [fresh,legacy]){
+    await agent.run(previous.id,'继续');
+    assert.doesNotMatch(text(calls.at(-1)),/别的角色独有规则|卡内白山茶|附带书/);
+  }
 });

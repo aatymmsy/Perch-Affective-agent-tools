@@ -49,14 +49,27 @@
     }
     if (plain < end) fragment.append(span(doc, kind, text.slice(plain, end)));
   }
+  function singleStar(line, i) {
+    if (line[i - 1] === '*' || line[i + 1] === '*') return false;
+    // Keep escaped literals and products such as 2*3*4 or x*y*z intact.
+    let slash = i;
+    while (slash && line[slash - 1] === '\\') slash--;
+    return (i - slash) % 2 === 0 && !(/[\w]/.test(line[i - 1] || '') && /[\w]/.test(line[i + 1] || ''));
+  }
   function appendLine(fragment, line, doc) {
     // Pair brackets once, so a long unfinished parenthesis does not rescan
     // the remaining line for every nested opener.
-    const stack = [], ranges = [];
+    const stack = [], ranges = [], marks = [];
+    let star = -1;
     for (let i = 0; i < line.length;) {
       const literal = protectedEnd(line, i);
       if (literal > i) { i = literal; continue; }
-      if (closing[line[i]]) stack.push({ start: i, close: closing[line[i]] });
+      if (line[i] === '*' && singleStar(line, i)) {
+        if (star !== -1 && !/\s/u.test(line[i - 1])) {
+          marks.push(star, i);
+          star = -1;
+        } else star = /\S/u.test(line[i + 1] || '') ? i : -1;
+      } else if (closing[line[i]]) stack.push({ start: i, close: closing[line[i]] });
       else if (line[i] === ')' || line[i] === '）') {
         const open = stack.pop();
         if (open?.close === line[i]) { if (!stack.length) ranges.push([open.start, i + 1]); }
@@ -64,9 +77,25 @@
       }
       i++;
     }
-    let plain = 0;
-    for (const [start, end] of ranges) { appendRange(fragment, line, plain, start, 'prose', doc); appendRange(fragment, line, start, end, 'parenthetical', doc); plain = end; }
-    appendRange(fragment, line, plain, line.length, 'prose', doc);
+    // The two kinds of asides may nest. Keep the delimiters in textContent
+    // for consumers of the raw text, but out of the visible and spoken line.
+    let cursor = 0, next = 0;
+    function emit(end, inParens) {
+      const kind = () => inParens || next % 2 ? 'parenthetical' : 'prose';
+      while (marks[next] < end) {
+        const pos = marks[next];
+        appendRange(fragment, line, cursor, pos, kind(), doc);
+        const mark = span(doc, 'format-mark', '*');
+        mark.hidden = true;
+        fragment.append(mark);
+        next++;
+        cursor = pos + 1;
+      }
+      appendRange(fragment, line, cursor, end, kind(), doc);
+      cursor = end;
+    }
+    for (const [start, end] of ranges) { emit(start, false); emit(end, true); }
+    emit(line.length, false);
   }
   function decorateText(doc, text) {
     const fragment = doc.createDocumentFragment(), lines = text.split(/(\r\n|\r|\n)/);

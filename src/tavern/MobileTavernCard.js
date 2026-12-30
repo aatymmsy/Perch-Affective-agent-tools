@@ -6,20 +6,25 @@
   const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
   const nonempty = value => typeof value === 'string' && value.trim();
   const fields = {
-    name: ['char_name', 'character_name', 'charName', 'characterName'],
-    description: ['char_persona', 'persona', 'char_description', 'character_description'],
-    personality: ['char_personality'],
-    scenario: ['world_scenario'],
-    first_mes: ['char_greeting', 'greeting', 'first_message', 'firstMessage', 'firstMes'],
-    mes_example: ['example_dialogue', 'example_messages', 'mesExample'],
+    name: ['char_name', 'character_name', 'charName', 'characterName', '姓名', '名字', '角色名', '名称'],
+    description: ['char_persona', 'persona', 'char_description', 'character_description', 'profile', 'bio', 'backstory', '人设', '描述', '人设描述', '角色描述', '角色设定', '设定', '背景'],
+    personality: ['char_personality','性格','个性'],
+    scenario: ['world_scenario','情景','场景','世界观'],
+    first_mes: ['char_greeting', 'greeting', 'first_message', 'firstMessage', 'firstMes','opening','开场白','问候语'],
+    mes_example: ['example_dialogue', 'example_messages', 'mesExample','示例对话','对话示例'],
     creator_notes: ['creatorcomment', 'creatorNotes'],
-    system_prompt: ['systemPrompt'],
+    system_prompt: ['systemPrompt','系统提示词'],
     post_history_instructions: ['postHistoryInstructions'],
   };
 
   function parse(raw, fallbackName) {
+    if (Array.isArray(raw) && raw.length === 1) raw=raw[0];
+    if (typeof raw === 'string' && raw.trim()) raw={description:raw.trim()};
     if (!isObject(raw)) throw new Error('请选择单张角色卡的 JSON 文件');
-    const source = isObject(raw.data) ? raw.data : raw;
+    const container = isObject(raw.data) ? raw.data : raw;
+    const wrapped = [container.character,container.card,container.character_card,container['角色卡']].find(isObject);
+    const source = isObject(wrapped?.data) ? wrapped.data : wrapped || container;
+    if (container.gameData) throw new Error('这是整槽备份，请使用整槽导入');
     if (source.gameData || raw.gameData) throw new Error('这是整槽备份，请使用整槽导入');
     if (source.prompts || source.prompt_order || source.entries || raw.prompts || raw.prompt_order) {
       throw new Error('请选择角色卡，预设和世界书需要分别导入');
@@ -37,7 +42,9 @@
     }
     for (const [key, aliases] of Object.entries(fields)) {
       const value = pick(key, ...aliases);
-      data[key] = typeof value === 'string' ? value : '';
+      data[key] = typeof value === 'string' ? value :
+        Array.isArray(value) && value.every(v=>typeof v==='string') ? value.join('\n') :
+        ['description','personality','scenario'].includes(key) && isObject(value) ? JSON.stringify(value,null,2) : '';
     }
     const greetings = pick('alternate_greetings', 'alternateGreetings');
     data.alternate_greetings = (Array.isArray(greetings) ? greetings : [greetings]).filter(nonempty);
@@ -179,5 +186,27 @@
     return parse(raw, fallbackName);
   }
 
-  window.MeijuTavernCard = Object.freeze({ read, parse, expand });
+  // Keep switches in the card metadata. Editing them must not change the
+  // character identity, imported transcript or the original book entries.
+  function localBooks(record) {
+    const meta = record?.meiju || {};
+    const attached = Array.isArray(meta.books) ? meta.books : [];
+    return [record?.data?.character_book, ...attached].flatMap((source, i) => {
+      if (!source?.entries || typeof source.entries !== 'object') return [];
+      const key = i ? 'attached-'+(i-1) : 'embedded';
+      const enabled = meta.bookPrefs?.[key]?.enabled ?? (i ? true : meta.withBook !== false);
+      const name = String(source.name || (i ? '附加世界书 '+i : record.data.name || '角色卡')).slice(0,160);
+      return [{key, name, enabled:enabled !== false, entryCount:Object.keys(source.entries).length, source}];
+    });
+  }
+  function setBook(record, key, enabled, timestamp) {
+    if (typeof enabled !== 'boolean' || !localBooks(record).some(b=>b.key===key)) throw Error('局部世界书已变化，请重新打开');
+    const meta = record.meiju ||= {};
+    const prefs = meta.bookPrefs ||= {};
+    const previous = prefs[key]?.timestamp || 0;
+    prefs[key] = {enabled, timestamp:timestamp ?? Math.max(Date.now(),previous+1)};
+    if (key === 'embedded') meta.withBook = enabled;
+  }
+
+  window.MeijuTavernCard = Object.freeze({ read, parse, expand, decode, localBooks, setBook });
 })();

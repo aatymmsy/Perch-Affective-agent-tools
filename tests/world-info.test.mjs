@@ -185,3 +185,12 @@ test('serialized request budget favors constants and direct higher order matches
   assert.ok(JSON.stringify(limited.messages).length - JSON.stringify(messages).length <= maxChars);
   assert.deepEqual(applyWorldInfo(messages, [a], { maxChars: 0 }), { messages, activated: [] });
 });
+
+test('同名不合并整本，仅已命中且实际投放的相同正文去重',()=>{
+  const local=book([entry('重复\r\n正文',{constant:true}),entry('另一条',{key:['未命中']}),entry('局部独有',{constant:true})],'同名','local');
+  const global=book([entry('  重复\n正文 ',{constant:true}),entry('另一条',{constant:true}),entry('全局独有',{constant:true})],'同名','global');
+  const result=applyWorldInfo([user('你好')],[local,global]);
+  assert.equal(result.activated.length,4);
+  const body=result.messages.map(m=>m.content).join('\n');
+  for(const part of ['重复','另一条','局部独有','全局独有']) assert.equal(body.split(part).length,2);
+});

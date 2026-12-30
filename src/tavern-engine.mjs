@@ -6,8 +6,7 @@ import { resolvePersona, tavernCardKey } from './persona.mjs';
 import { SYSTEM } from './prompts.mjs';
 import { STYLE } from './prompt-rules.mjs';
 import { parseWorldInfo } from './world-info.mjs';
-import { withWorldInfo, worldInfoBooks } from './world-info-library.mjs';
-import { planAdultStyle } from './adult-style.mjs';
+import { withWorldInfo, worldInfoBooks, snapshotFields } from './world-info-library.mjs';
 import { contextChars } from './images.mjs';
 
 const heading = '本会话人设（固定快照）：\n';
@@ -39,27 +38,39 @@ export function activeTavern(store, session) {
   const current = getTavern(store, slot);
   const cardSession = session.personaKey === tavernCardKey;
   if (cardSession && current.data && session.tavernIdentity === current.identity) return reuseArchive(store, current);
-  // Retain the global preset for overrides and older snapshots. A replaced
-  // card must not bring its names, books or transcript into the old session.
+  // A text override owns its prose. Only borrow books from the same card.
+  // Legacy sessions predate the identity stamp, so require an unchanged
+  // override snapshot and no subsequent import into this slot.
+  if (session.personaSource === 'override' && current.data) {
+    const same = session.localBookIdentity !== undefined
+      ? session.localBookIdentity === current.identity
+      : !!slot.persona?.trim() && snapshotPersona(session).description === slot.persona.trim()
+        && !(slot.importedAt > session.createdAt);
+    if (same) return { preset:current.preset, user:current.user, bookData:current.data,
+        books:current.books, withBook:current.withBook };
+  }
+  // A replaced card must not bring its names, books or transcript into the old session.
   return current.preset ? { preset: current.preset, user: cardSession ? '用户' : current.user } : null;
 }
 
-function cardBooks({ data, books, withBook }, names) {
-  if (!data) return [];
-  const sources = [withBook !== false && data.character_book, ...(books || [])];
+function cardBooks({ data, bookData, books, withBook }, names) {
+  const card = bookData || data;
+  if (!card) return [];
+  const sources = [withBook !== false && card.character_book, ...(books || [])];
   return sources.flatMap((source, i) => {
     if (!source?.entries) return [];
     try {
       const pairs = Object.entries(source.entries);
-      const fit = pairs.filter(([, e]) => typeof e?.content === 'string' && e.content.length <= 12000);
+      const fit = pairs.filter(([, e]) => typeof e?.content === 'string' && e.content.length <= 40000);
       if (!fit.length) return [];
       const original = pairs.length === fit.length ? source : { ...source, entries: Object.fromEntries(fit) };
-      const book = parseWorldInfo(original, source.name || data.name);
+      const book = parseWorldInfo(original, source.name || card.name);
       for (const entry of book.entries) {
+        entry.originalBookText = entry.content;
         entry.content = Card.expand(entry.content, names);
         for (const key of ['key', 'keysecondary']) entry[key] = entry[key].map(s => Card.expand(s, names));
       }
-      return [{ ...book, id: 'tavern-book-' + i, enabled: true, adultOnly: source.adultOnly === true }];
+      return [{ ...book, id: 'tavern-book-' + i, enabled: true }];
     } catch {
       // One malformed optional book should not prevent chatting with the card.
       return [];
@@ -112,8 +123,8 @@ function chatInstructions(row, card) {
 }
 
 export function prepareTavernTurn(tavern, { messages, profile, stats, books, session, history, turnId,
-  adult, trigger = 'normal', temporary = false, persona, userPersona }) {
-  const matching = { session, history, turnId, adult, trigger };
+  trigger = 'normal', temporary = false, persona, userPersona }) {
+  const matching = { session, history, turnId, trigger };
   // Both desktop chat modes keep a blank turn for retry and regeneration.
   // Only the current request gets the continuation instruction.
   const continued = history.at(-1)?.role === 'user' && history.at(-1).content === '';
@@ -124,11 +135,18 @@ export function prepareTavernTurn(tavern, { messages, profile, stats, books, ses
       role: 'system', content: '本轮用户提交了空输入，没有新增发言。请接着上一段交流自然继续回应，不要重新开场或代替用户发言。'
     });
   }
-  if (!tavern) return { messages: Preset.withUserPersona(withWorldInfo(messages, stats, books, matching), userPersona),
+  if (tavern?.bookData) {
+    // Preserve the override's scan fields, including personality and scenario.
+    const fields = persona || snapshotFields(session);
+    const character = fields.name || tavern.bookData.name;
+    matching.persona = { ...fields, name: character };
+    if (!tavern.preset) books = [...cardBooks(tavern, {character, user:tavern.user}), ...books];
+  }
+  if (!tavern || tavern.bookData && !tavern.preset) return { messages: withWorldInfo(messages, stats, books, matching, rows => Preset.withUserPersona(rows, userPersona)),
     profile: continued ? samplingProfile(profile, {}) : profile, continued };
   const { data, preset } = tavern;
   persona = data || persona || snapshotPersona(session);
-  const names = { character: persona.name || '角色', user: tavern.user?.trim() || '用户' };
+  const names = { character: persona.name || tavern.bookData?.name || '角色', user: tavern.user?.trim() || '用户' };
   const sections = sectionsFor(data, names);
   // Let the preset position {{persona}} or its personaDescription marker.
   // Substitute the actual text afterwards so user input stays literal.
@@ -149,19 +167,22 @@ export function prepareTavernTurn(tavern, { messages, profile, stats, books, ses
       messages.push({ role: 'user', content: '请以角色身份自然开场，直接输出一段开场白。' });
     }
   }
-  messages = withWorldInfo(messages, stats, [...cardBooks(tavern, names), ...books], matching);
-  const prepared = Preset.apply(preset, messages, { ...names, persona, sections, trigger: matching.trigger });
-  const rows = prepared.messages;
-  const depth = data?.extensions?.depth_prompt;
-  if (typeof depth?.prompt === 'string' && depth.prompt.trim()) {
-    const role = ['assistant', 'user', 'system'].includes(depth.role) ? depth.role : 'system';
-    const indices = rows.flatMap((row, i) => row.role === 'system' ? [] : [i]);
-    const count = Math.max(0, Math.floor(Number(depth.depth ?? 4)) || 0);
-    const index = count ? indices.at(-Math.min(indices.length, count)) ?? rows.length : rows.length;
-    rows.splice(index, 0, { role, content: Card.expand(depth.prompt, names) });
-  }
-  return { messages: Preset.withUserPersona(rows, userPersona, sections.personaDescription),
-    profile: samplingProfile(profile, prepared.options) };
+  let options;
+  const rendered = withWorldInfo(messages, stats, [...cardBooks(tavern, names), ...books], matching, matched => {
+    const prepared = Preset.apply(preset, matched, { ...names, persona, sections, trigger: matching.trigger });
+    options = prepared.options;
+    const rows = prepared.messages;
+    const depth = data?.extensions?.depth_prompt;
+    if (typeof depth?.prompt === 'string' && depth.prompt.trim()) {
+      const role = ['assistant', 'user', 'system'].includes(depth.role) ? depth.role : 'system';
+      const indices = rows.flatMap((row, i) => row.role === 'system' ? [] : [i]);
+      const count = Math.max(0, Math.floor(Number(depth.depth ?? 4)) || 0);
+      const index = count ? indices.at(-Math.min(indices.length, count)) ?? rows.length : rows.length;
+      rows.splice(index, 0, { role, content: Card.expand(depth.prompt, names) });
+    }
+    return Preset.withUserPersona(rows, userPersona, sections.personaDescription);
+  });
+  return { messages: rendered, profile: samplingProfile(profile, options) };
 }
 
 export function prepareTavernTemporary(store, { slot, body, history, profile, messages }) {
@@ -172,26 +193,27 @@ export function prepareTavernTemporary(store, { slot, body, history, profile, me
   const data = backup?.tavernCard ? Card.parse(backup.tavernCard).data : useCurrent ? current.data : null;
   const same = selected && (body.persona === undefined || body.persona === selected.text);
   const userPersona = chatPersona(store, same ? slotRoleKey(slot, selected) : roleImageKey(data || backup?.profile || body.persona));
-  if (!data && !current.preset) {
+  const override = same && selected?.source === 'override' && current.data;
+  if (!data && !current.preset && !override) {
     const rows = Preset.withUserPersona(messages, userPersona);
     if (contextChars(rows) > profile.maxContextChars) throw new Error('临时聊天超过上下文上限');
     return { messages: rows, profile };
   }
   // Temporary imports can use their embedded book and the selected preset.
-  // No current-session history, imported archive or attached books enter here.
+  // A separate temporary import never borrows the current slot’s extra books or history.
   const meta = backup?.meiju;
   const tavern = { data, preset: current.preset, user: typeof meta?.user === 'string' ? meta.user : current.user,
-    withBook: useCurrent ? current.withBook : meta?.withBook !== false };
+    withBook: useCurrent || override ? current.withBook : meta?.withBook !== false,
+    ...(override ? {bookData:current.data, books:current.books} : {}) };
   if (data) {
     const instructions = messages[0].content.split('\n\n', 1)[0];
     messages = [{ role: 'system', content: instructions }, ...messages.slice(1)];
   }
   const turnId = history.length + ':' + history.at(-1)?.content;
-  const session = { profile, system: [], personaAges: globalThis.MeijuSavedPersona.personaAges(data || backup?.profile || {}) };
+  const session = { profile, system: [] };
   const result = prepareTavernTurn(tavern, {
-    messages, profile, history, session, turnId, stats: {}, temporary: true, userPersona, books: data ? worldInfoBooks(store) : [],
+    messages, profile, history, session, turnId, stats: {}, temporary: true, userPersona, books: data || override ? worldInfoBooks(store) : [],
     persona: backup?.profile || { description: body.persona ?? resolvePersona(slot).text },
-    adult: Boolean(planAdultStyle(session, history, turnId)),
     trigger: body.trigger === 'regenerate' ? 'regenerate' : 'normal'
   });
   if (contextChars(result.messages) > profile.maxContextChars) throw new Error('临时聊天超过上下文上限');

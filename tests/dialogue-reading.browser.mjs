@@ -29,7 +29,7 @@ test('全角/半角括号及混合嵌套灰显，其余正文稍粗；引号和�
   const page = await open(t), text = '【小雨】\n（她点点头（轻声说））“好。”\n(她把书放下(又看向窗边))\n小雨：「我们去窗边吧。」\r\n旁白：窗外的雨渐渐停了。\n（动作 (嵌套) 继续）\n*原始星号*';
   await page.evaluate(text => show(text), text);
   assert.equal(await page.locator('.message-content').textContent(), text);
-  assert.deepEqual(await page.locator('.mj-reading-parenthetical').allTextContents(), ['（她点点头（轻声说））', '(她把书放下(又看向窗边))', '（动作 (嵌套) 继续）']);
+  assert.deepEqual(await page.locator('.mj-reading-parenthetical').allTextContents(), ['（她点点头（轻声说））', '(她把书放下(又看向窗边))', '（动作 (嵌套) 继续）', '原始星号']);
   assert.equal(await page.locator('.mj-reading-dialogue,.mj-reading-speaker,.mj-reading-action,.mj-reading-narration').count(), 0);
   const styles = await page.locator('.message-content').evaluate(content => {
     const style = selector => { const value = getComputedStyle(content.querySelector(selector)); return {color:value.color,weight:value.fontWeight}; };
@@ -38,6 +38,27 @@ test('全角/半角括号及混合嵌套灰显，其余正文稍粗；引号和�
   assert.equal(styles.parenthesis.weight, '400'); assert.equal(styles.prose.weight, '550'); assert.notEqual(styles.prose.color, styles.parenthesis.color);
   for (const viewport of [{width:740,height:500},{width:480,height:800}]) { await page.setViewportSize(viewport); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); }
   if (process.env.MEIJU_UI_ARTIFACTS) { mkdirSync(process.env.MEIJU_UI_ARTIFACTS, { recursive: true }); await page.screenshot({ path: join(process.env.MEIJU_UI_ARTIFACTS, 'desktop-parenthetical-reading.png') }); }
+});
+
+test('成对星号只在显示时隐藏，括号与心理描写互相嵌套时保持浅色和原文', async t => {
+  const page = await open(t);
+  const text = '*……*你好，*她想着（下雨了）*走吧。（低头*有点害羞*）';
+  const rendered = await page.evaluate(text => {
+    const body = show(text);
+    const twice = MeijuDialogueReading.format(body);
+    const quiet = [...body.querySelectorAll('.mj-reading-parenthetical')].map(node => node.innerText).join('');
+    return {raw:body.textContent, visible:body.innerText, quiet, twice};
+  }, text);
+  assert.deepEqual(rendered, {raw:text,visible:'……你好，她想着（下雨了）走吧。（低头有点害羞）',
+    quiet:'……她想着（下雨了）（低头有点害羞）',twice:false});
+});
+
+test('粗体、转义、乘法、行内代码和跨行未闭合的星号不触发心理描写', async t => {
+  const page = await open(t);
+  const text = '**加粗**\n\\*原样\\*\n2*3*4 与 2 * 3 * 4\n`*行内示例*`\n*未结束\n下一行*';
+  await page.evaluate(text => show(text), text);
+  assert.equal(await page.locator('.message-content').innerText(), text);
+  assert.equal(await page.locator('.mj-reading-parenthetical').count(), 0);
 });
 
 test('技术括号也按原样灰显，不匹配/转义括号不吞字；不推断叙事人物或动作', async t => {
@@ -63,12 +84,12 @@ test('富节点、链接监听和代码保留节点身份，心声/用户/工具
     const raw = content.textContent; MeijuDialogueReading.format(content); link.click();
     const output = {same:link.parentNode===content&&code.parentNode===content&&strong.parentNode===content,raw,text:content.textContent,clicks:fixture.clicks,link:link.innerHTML,code:code.innerHTML};
     output.excluded = [];
-    for (const role of ['user', 'tool']) { const body = show('(原文)', role); output.excluded.push({text:body.textContent,marked:!!body.querySelector('[class^="mj-reading-"]')}); }
-    for (const type of ['character-heart', 'chat-code']) { const parent = document.createElement('div'), body = document.createElement('div'); parent.className = type; body.textContent = '(原文)'; parent.append(body); document.body.append(parent); MeijuDialogueReading.format(body); output.excluded.push({text:body.textContent,marked:!!body.querySelector('[class^="mj-reading-"]')}); }
+    for (const role of ['user', 'tool']) { const body = show('(原文)*示例*', role); output.excluded.push({text:body.textContent,marked:!!body.querySelector('[class^="mj-reading-"]')}); }
+    for (const type of ['character-heart', 'chat-code']) { const parent = document.createElement('div'), body = document.createElement('div'); parent.className = type; body.textContent = '(原文)*示例*'; parent.append(body); document.body.append(parent); MeijuDialogueReading.format(body); output.excluded.push({text:body.textContent,marked:!!body.querySelector('[class^="mj-reading-"]')}); }
     return output;
   });
   assert.equal(result.same, true); assert.equal(result.text, result.raw); assert.equal(result.clicks, 1); assert.equal(result.link, '（链接）'); assert.equal(result.code, '(code)');
-  for (const item of result.excluded) assert.deepEqual(item, {text:'(原文)',marked:false});
+  for (const item of result.excluded) assert.deepEqual(item, {text:'(原文)*示例*',marked:false});
 });
 
 test('幂等格式化保留节点与原文；字面HTML不会进入DOM或执行', async t => {

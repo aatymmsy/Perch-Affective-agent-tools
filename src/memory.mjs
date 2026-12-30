@@ -11,19 +11,23 @@ const tokens = text => {
 function activeChatNotes(store, slotId, sessionId) {
   const userName = store.get('slot', slotId)?.save.data.gameData.playerInfo?.name || '用户';
   const notes = new Set();
-  let user = null, replies = [];
+  let user = null, replies = [], policy;
   const collect = () => {
-    if (user === null || !replies.length) return;
-    for (const note of engine.chatNotes(user, replies.join(''), { userName })) notes.add(note.content);
+    if (user === null || !replies.length || policy === 'skip') return;
+    const extract = policy === 'chat-v2' ? engine.chatNotes : engine.legacyChatNotes;
+    for (const note of extract(user, replies.join(''), { userName })) notes.add(note.content);
   };
   for (const message of store.messages(sessionId)) {
     if (isTurn(message)) {
       collect();
       const text = engine.chatText(message.content);
       user = /^请结束本次会话，并以本会话人设指定的作者和视角生成一篇日记/.test(text) ? null :
-        message.content === globalThis.MeijuConversationStarter.request ? '' : message.content;
+        globalThis.MeijuConversationStarter.isCue(message) ? '' : message.content;
       replies = [];
-    } else if (message.role === 'assistant' && !message.tool_calls?.length) replies.push(message.content || '');
+    } else if (message.role === 'assistant' && !message.tool_calls?.length) {
+      policy = message.memoryPolicy;
+      replies.push(message.content || '');
+    }
   }
   collect();
   return notes;
@@ -117,17 +121,23 @@ export function migrateMemories(store) {
       for (const session of store.list('session').filter(s => s.slotId === slot.id)) {
         let user = null;
         for (const message of store.messages(session.id)) {
-          if (message.role === 'user') user = /^请结束本次会话|^上条回复因输出长度/.test(engine.chatText(message.content)) ? null : message.content;
-          if (user && message.role === 'assistant' && !message.tool_calls?.length) { rememberChat(store, slot.id, session.id, user, message.content, 0); user = null; }
+          if (message.role === 'user') user = globalThis.MeijuConversationStarter.isCue(message) ||
+            /^请结束本次会话|^上条回复因输出长度/.test(engine.chatText(message.content)) ? null : message.content;
+          if (user && message.role === 'assistant' && !message.tool_calls?.length) {
+            // Only pre-versioned history needs the original migration. New
+            // messages were evaluated on completion, including deliberate skips.
+            if (!message.memoryPolicy) rememberChat(store, slot.id, session.id, user, message.content, 0, engine.legacyChatNotes);
+            user = null;
+          }
         }
       }
     }
   });
 }
 
-export function rememberChat(store, slotId, sessionId, user, assistant, timestamp = Date.now()) {
+export function rememberChat(store, slotId, sessionId, user, assistant, timestamp = Date.now(), extract = engine.chatNotes) {
   const slot = store.get('slot', slotId);
   const userName = slot?.save.data.gameData.playerInfo?.name || '用户';
-  const notes = engine.chatNotes(user, assistant, { userName, timestamp });
+  const notes = extract(user, assistant, { userName, timestamp });
   return notes.map(note => store.list('memory').find(m=>m.slotId===slotId&&m.sessionId===sessionId&&m.content===note.content) || saveMemory(store, { ...note, source:timestamp?note.source:'历史记录（时间不明） · '+note.source, slotId, sessionId, sourceKey: 'chat:' + hash({ sessionId, content: note.content }) })).filter(Boolean);
 }

@@ -1,4 +1,5 @@
 import { normalizeBaseURL } from './providers.mjs';
+import { replyOutcome } from './reply-outcome.mjs';
 
 export async function listModels(baseURL, apiKey = '', { timeoutMs = 20000, signal } = {}) {
   const base = normalizeBaseURL(baseURL);
@@ -91,6 +92,11 @@ export async function completion(profile, apiKey, messages, tools, signal) {
   if (!response.ok) { await response.body?.cancel(); throw new Error(`模型接口 HTTP ${response.status}，请检查接口、模型、密钥或额度`); }
   const data = await response.json();
   const choice = data.choices?.[0];
+  if (!choice?.message) {
+    const finish = choice?.finish_reason ?? data.promptFeedback?.blockReason;
+    if (replyOutcome({ finish }) === 'filtered')
+      return { message: { content: null }, finish, usage: normalizeUsage(data.usage) };
+  }
   if (!choice?.message) throw new Error('接口没有返回 choices[0].message；当前支持 Chat Completions 兼容协议');
   return { message: choice.message, finish: choice.finish_reason, usage: normalizeUsage(data.usage) };
 }

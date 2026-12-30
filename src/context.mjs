@@ -2,6 +2,7 @@ import { contentText, contextChars } from './images.mjs';
 import { diarySummaryContext } from './diary-summary.mjs';
 import { History, prepareHistory } from './tavern-codecs.mjs';
 import '../public/sync-engine.js';
+import '../public/conversation-starter.js';
 const memoryEngine=globalThis.MeijuSyncEngine;
 
 import { STYLE, workInstruction } from './prompt-rules.mjs';
@@ -38,12 +39,21 @@ function oldView(messages) {
     return row;
   });
 }
+export function wireHistory(visible) {
+  return visible.map(({ tavernFloor, tavernReprise, timestamp, skipFailedInput, resendReferences, manualOpening, memoryPolicy, openingMode, openingFallback, openingNoDiary, ...row }) => {
+    // The opening is an action, not a new instruction or a claim by the user.
+    if (openingMode && row.role === 'user' && globalThis.MeijuConversationStarter.modeOf(row.content) === openingMode)
+      return { role: 'user', content: '（会话开始，由角色先开口。）' };
+    return row;
+  });
+}
+
 export function prepareContext(store, session, { diary = false, permissions, work = false, workTools = true, tavern } = {}) {
   const stored = modelHistory(store.messages(session.id));
   // Replayed rows are already covered by the imported summaries. Editing or
   // regenerating clears that flag, making the new version diary material.
   const visible = diary ? stored.filter(row => !row.tavernReprise) : stored;
-  const raw = visible.map(({ tavernFloor, tavernReprise, timestamp, skipFailedInput, ...row }) => row);
+  const raw = wireHistory(visible);
   const boundary = raw.findLastIndex(isTurn), active = boundary < 0 ? raw : raw.slice(boundary);
   const earlier = boundary < 0 ? [] : raw.slice(0,boundary), groups = [];
   const stats = { sourceChars: contextChars([...session.system, ...raw]), rawMessages: raw.length,
@@ -53,7 +63,7 @@ export function prepareContext(store, session, { diary = false, permissions, wor
   if (tavern?.archive && !work && !diary) {
     // The mobile window and recall engine replace the generic desktop excerpts
     // here. Keep floor numbers in the search index only, never in API messages.
-    const rows = visible.filter(row => row.role === 'assistant' ? !row.tool_calls?.length :
+    const rows = visible.map((row,i) => ({...raw[i],tavernFloor:row.tavernFloor})).filter(row => row.role === 'assistant' ? !row.tool_calls?.length :
       row.role === 'user' && !/^这是文件工具/.test(contentText(row.content)));
     const turns = oldView(rows);
     if (Array.isArray(rows.at(-1)?.content) && rows.at(-1).role === 'user') turns.at(-1).content = rows.at(-1).content;
@@ -101,7 +111,8 @@ function contextSystem(store, session, { diary, permissions, work, workTools }) 
   if (work && !diary) {
     // Change only this outgoing request; keep legacy snapshots and ordinary
     // role-play intact. Earlier STYLE revisions share this distinctive prefix.
-    system = system.filter(m => m.role !== 'system' || typeof m.content !== 'string' || !m.content.startsWith('工具操作完成后，仍以当前人设原有的口吻与用户交谈') && m.content !== memoryEngine.MEMORY_INSTRUCTION);
+    system = system.filter(m => m.role !== 'system' || typeof m.content !== 'string' || !m.content.startsWith('工具操作完成后，仍以当前人设原有的口吻与用户交谈') &&
+      m.content !== memoryEngine.MEMORY_INSTRUCTION && !m.content.startsWith('只在本轮出现值得长期记住、已经明确的事件'));
     system.push({ role: 'system', content: workInstruction(workTools) });
   }
   if (permissions && permissions !== session.profile.permissions) system.push({role:'system',content:`当前工具权限已由用户切换为：${{ask:'操作前询问；写入文件、读取工作目录外文件、执行任何命令均需等待用户逐次批准',full:'完全访问；可在当前Windows账户权限内使用文件和命令工具',workspace:'仅工作目录内读写；禁止目录外访问及命令工具'}[permissions]}。旧快照中的权限说明以此为准；以工具实际返回为准，不得绕过用户拒绝的操作。`});

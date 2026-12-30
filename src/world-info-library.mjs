@@ -4,13 +4,10 @@ import { contextChars } from './images.mjs';
 
 const kind = 'world_info';
 const maxBooks = 32;
-const defaultBudget = 12000;
-export const maxWorldInfoFileBytes = 2 * 1024 * 1024;
-const adultSource = /性高潮|露骨.{0,12}(?:情欲|性描写|性愛|性爱)|情色|色情|口交|阴蒂|陰蒂|淫叫|淫语|淫語|高潮后|japanese eromanga|\bnsfw\b/iu;
-
+export const maxWorldInfoFileBytes = 16 * 1024 * 1024;
 function summary(book) {
   return {
-    id: book.id, name: book.name, enabled: book.enabled, adultOnly: book.adultOnly,
+    id: book.id, name: book.name, enabled: book.enabled,
     entryCount: book.entries.length, activeCount: book.entries.filter(entry => !entry.disable && entry.content.trim()).length
   };
 }
@@ -22,7 +19,7 @@ export function listWorldInfo(store) {
 export function importWorldInfo(store, payload) {
   const { name, content } = payload ?? {};
   if (typeof content !== 'string' || !content.trim()) throw new Error('请选择包含条目的世界书 JSON');
-  if (Buffer.byteLength(content) > maxWorldInfoFileBytes) throw new Error('单本世界书不能超过 2 MB');
+  if (Buffer.byteLength(content) > maxWorldInfoFileBytes) throw new Error('单本世界书不能超过 16 MB');
   if (name !== undefined && typeof name !== 'string') throw new Error('世界书名称无效');
   const filename = name?.split(/[\\/]/).at(-1).replace(/\.json$/iu, '').trim().slice(0, 120);
   const parsed = parseWorldInfo(content, filename);
@@ -33,8 +30,7 @@ export function importWorldInfo(store, payload) {
     if (duplicate) return { book: summary(duplicate), duplicate: true };
     if (current.length >= maxBooks) throw new Error('已达 32 本世界书上限，请先移除不用的世界书');
     const book = store.put(kind, {
-      ...parsed, id: id(), digest, enabled: true,
-      adultOnly: parsed.entries.some(entry => adultSource.test(entry.comment + '\n' + entry.content))
+      ...parsed, id: id(), digest, enabled: true
     });
     return { book: summary(book) };
   });
@@ -59,13 +55,14 @@ export function worldInfoBooks(store) {
 }
 
 export function worldInfoSnapshot(store, knownRevision) {
-  const books = store.list(kind).map(({ id, name, enabled, adultOnly, entries }) =>
-    ({ id, name, enabled: enabled === true, adultOnly: adultOnly === true, entries }));
+  // v1 phone clients require this field. Neutralize obsolete flags on existing records too.
+  const books = store.list(kind).map(({ id, name, enabled, entries }) =>
+    ({ id, name, enabled: enabled === true, adultOnly: false, entries }));
   const revision = hash(books);
   return knownRevision === revision ? { revision, unchanged: true } : { revision, books };
 }
 
-function snapshotFields(session) {
+export function snapshotFields(session) {
   const heading = '本会话人设（固定快照）：\n';
   const text = session.system?.find(row => row.role === 'system' && typeof row.content === 'string' && row.content.startsWith(heading))
     ?.content.slice(heading.length) ?? '';
@@ -81,21 +78,29 @@ function snapshotFields(session) {
   return fields;
 }
 
-export function withWorldInfo(messages, stats, books, { session, history, turnId, persona, personaIndex, adult = false, trigger = 'normal' }) {
-  const enabled = books.filter(book => !book.adultOnly || adult);
-  if (!enabled.length) return messages;
+export function withWorldInfo(messages, stats, books, { session, history, turnId, persona, personaIndex, trigger = 'normal' }, render = rows => rows) {
+  const enabled = books.filter(book => book.enabled !== false);
+  if (!enabled.length) return render(messages);
   const before = contextChars(messages);
   const limit = session.profile.maxContextChars ?? Infinity;
-  const maxChars = Math.min(defaultBudget, limit - before);
-  if (maxChars <= 0) return messages;
-  const result = applyWorldInfo(messages, enabled, { history, turnId, persona: persona ?? snapshotFields(session), personaIndex, maxChars, trigger });
-  if (!result.activated.length) return messages;
-  const after = contextChars(result.messages);
-  if (after > limit) return messages;
+  const options = { history, turnId, persona: persona ?? snapshotFields(session), personaIndex, trigger };
+  const match = maxChars => applyWorldInfo(messages, enabled, { ...options, maxChars });
+  let result = match(Math.max(0, limit - before));
+  if (!result.activated.length) return render(messages);
+  let rows = render(result.messages);
+  // Presets, character sections and reference images are positioned after
+  // matching. On overflow, reserve their space and retry with whole entries.
+  if (contextChars(rows) > limit) {
+    const base = render(messages);
+    result = match(Math.max(0, limit - contextChars(base)));
+    if (!result.activated.length) return base;
+    rows = render(result.messages);
+    if (contextChars(rows) > limit) return base;
+  }
   const activeIds = new Set(result.activated.map(entry => entry.bookId));
   stats.worldInfo = {
     count: result.activated.length, books: enabled.filter(book => activeIds.has(book.id)).map(book => book.name),
-    chars: after - before
+    chars: contextChars(result.messages) - before
   };
-  return result.messages;
+  return rows;
 }

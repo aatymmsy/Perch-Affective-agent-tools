@@ -156,7 +156,8 @@ test('desktop temporary dialogue is isolated, starts fresh, retries and cancels'
   assert.ok(diary.content.length < 6100);
   assert.match(diary.content, /2026-09-03.*\n最近一次在钟楼校准时钟/);
   assert.ok(backupMessages.some(row => row.content.endsWith('本轮命中世界书')));
-  assert.doesNotMatch(JSON.stringify(backupMessages), /南枝|榆安|旧角色甲|槽位设置|未命中世界书|停用条目|符合场景时命中世界书/);
+  assert.doesNotMatch(JSON.stringify(backupMessages), /南枝|榆安|旧角色甲|槽位设置|未命中世界书|停用条目/);
+  assert.match(JSON.stringify(backupMessages), /符合场景时命中世界书/);
   await input.fill('开始双方自愿的虚构成人亲密互动');
   await send.click();
   await dialog.locator('[data-role="assistant"]').nth(1).waitFor();

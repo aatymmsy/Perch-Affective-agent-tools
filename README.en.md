@@ -14,13 +14,25 @@ Your model. Your records. Your choice of what the agent may do.
 
 *Actual application, isolated demonstration data and mock responses. No personal conversations or commercial-model benchmark results are shown.*
 
-## What's new in 0.3.0
+## What's new on main (0.4.0)
+
+- Start with your own message using a brief profile or the full preset. Let the character open with a diary detail or a spontaneous topic if you prefer.
+- Single asterisks around a thought give it the same subdued color as a parenthetical aside. The original text stays intact. You can also collapse the conversation sidebar.
+- Reference images accompany the first turn by default. Send them again on demand and inspect the context breakdown and response status.
+- Ordinary chat can save up to two memories per turn, including preferences, plans and learning progress. Use “这条别记” to skip extraction for one turn. Detected refusals are excluded.
+- Compatible paired clients can sync independent chat spaces, character overrides and diary summaries. Each side keeps its own summary when their coverage differs and neither includes the other.
+
+![Dark theme with muted asides and thoughts above a line of dialogue. Example uses a mock response.](docs/assets/reading-example.png)
+
+## Windows portable package
+
+The download link points to the latest published release. Run the main branch for the changes above.
 
 [Windows download](https://github.com/aatymmsy/Perch-Affective-agent-tools/releases/latest) · [Changelog](CHANGELOG.md)
 
 Install Node.js 24+, extract the archive, and run `栖.exe`. For upgrades, stop the old server and back up the entire `data/` directory. Place a copy in the new app directory. Keep the original backup for rollback.
 
-- Set one shared user profile and a separate reference image for each character. Images are optional, require a vision model and can be up to 10 MB each. The selected model receives applicable references with the conversation.
+- Set one shared user profile and a separate reference image for each character. Images are optional, require a vision model and can be up to 10 MB each. Your selected model receives the images when the conversation includes them.
 - Import cards, world books and chat history. The active Tavern preset persists across slots and restarts.
 - Use the starter in a new conversation. Send an empty message to continue a chat. Edit messages, regenerate replies and revisit earlier branches.
 - Optional LAN sync includes progress, the user profile, matching character images and the active preset with compatible paired clients. Enable it only on a trusted network. Sync uses HTTP. This repository ships the desktop app only.

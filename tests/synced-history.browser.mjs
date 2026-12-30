@@ -152,6 +152,7 @@ test('桌面日记里按需查阅聊天历史，原文安全排版、仅日记�
   await page.click('#memory-list');
   await page.locator('#content-dialog').waitFor();
   assert.equal(await page.isVisible('#synced-history'),false);
+  assert.equal(await page.isVisible('#memory-hint'),true);
   assert.ok(!calls.some(x=>x.startsWith('POST')));
 });
 

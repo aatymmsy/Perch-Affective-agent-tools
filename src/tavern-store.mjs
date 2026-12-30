@@ -109,6 +109,44 @@ export function parseTavernRecord(record) {
   return { data, archive };
 }
 
+export function localBookList(slot) {
+  const record = slot.save.data.prompts?.[tavernCardKey];
+  return { revision:slot.revision, books:Card.localBooks(record).map(({source, ...info})=>info) };
+}
+
+export function updateLocalBook(store, slotId, { revision, key, enabled }) {
+  return store.transaction(()=>{
+    const slot = resolveSlot(store, slotId);
+    if (slot.revision !== revision) throw Error('角色卡或存档已变化，请重新读取世界书');
+    const record = slot.save.data.prompts?.[tavernCardKey];
+    Card.setBook(record, key, enabled);
+    slot.revision=id();
+    slot.updatedAt=Date.now();
+    store.put('slot',slot);
+    return localBookList(slot);
+  });
+}
+
+// The same card can travel in a numbered save or in an independent space.
+// Merge only switches, never replace the actual books with a peer's copy.
+export function bookSignature(record) {
+  return record?.data ? hash(globalThis.MeijuSyncEngine.stable([record.data,record.meiju?.books||[]])) : null;
+}
+export function mergeBookPrefs(record, prefs) {
+  if (!prefs || !record?.data) return false;
+  let changed=false;
+  for (const {key} of Card.localBooks(record)) {
+    const item=prefs[key], previous=record.meiju?.bookPrefs?.[key];
+    if (typeof item?.enabled!=='boolean' || !Number.isSafeInteger(item.timestamp) || item.timestamp<=0) continue;
+    if (item.timestamp > (previous?.timestamp||0) ||
+        item.timestamp===previous?.timestamp && previous.enabled && !item.enabled) {
+      Card.setBook(record, key, item.enabled, item.timestamp);
+      changed=true;
+    }
+  }
+  return changed;
+}
+
 export function getTavern(store, slotOrId) {
   const slot = resolveSlot(store,slotOrId), prompts = slot.save.data.prompts || {};
   const record = prompts[tavernCardKey], meta = record?.meiju || {};
@@ -119,7 +157,7 @@ export function getTavern(store, slotOrId) {
   return {
     slot: slot.id, data, spec: record?.spec, identity, user: tavernUser(slot),
     greeting: meta.greeting ?? -1, withBook: meta.withBook !== false,
-    books: Array.isArray(meta.books) ? meta.books : [], archive,
+    books: Card.localBooks(record).filter(b=>b.key!=='embedded' && b.enabled).map(b=>b.source), archive,
     ...desktopPreset(store, slot)
   };
 }
@@ -163,7 +201,10 @@ export function rememberTavernEnd(store, session) {
   store.put('tavern_seed', { id: key, slotId: session.slotId, sessionId: session.id, end: session.tavernEnd });
 }
 export function seedTavernSession(store, session, slotOrId = session.slotId) {
-  if (session.personaKey !== tavernCardKey) return store.put('session', session);
+  if (session.personaKey !== tavernCardKey) {
+    if (session.personaSource === 'override') session.localBookIdentity = getTavern(store, slotOrId).identity;
+    return store.put('session', session);
+  }
   return atomic(store, () => {
     const current = getTavern(store, slotOrId);
     const { data, archive, identity, greeting, user } = current;

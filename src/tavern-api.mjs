@@ -1,6 +1,6 @@
 import { readJSON, json } from './sync.mjs';
 import { createTavernSlot, getTavern, listTavernPresets, saveTavernPreset,
-  selectTavernPreset, deleteTavernPreset, desktopPreset } from './tavern-store.mjs';
+  selectTavernPreset, deleteTavernPreset, desktopPreset, localBookList, updateLocalBook } from './tavern-store.mjs';
 
 // ZIP is unpacked and checked in the renderer. Allow for UTF-8 and JSON escaping
 // of a large transcript here, without raising the limit for ordinary requests.
@@ -37,6 +37,13 @@ export async function tavernRequest(req, res, url, store, config, tools) {
     const {confirmed} = await readJSON(req,4096);
     if (confirmed !== true) throw new Error('请确认删除预设');
     return json(res, 200, deleteTavernPreset(store,deletion[1]));
+  }
+  const local = path.match(/^\/slots\/([^/]+)\/books$/);
+  if (local) {
+    const slot = store.get('slot',local[1]);
+    if (!slot) return json(res,404,{error:'存档不存在'});
+    if (req.method==='GET') return json(res,200,localBookList(slot));
+    if (req.method==='POST') return json(res,200,updateLocalBook(store,slot.id,await readJSON(req,4096)));
   }
   const target = path.match(/^\/slots\/([^/]+)(\/preset)?$/);
   if (target) {

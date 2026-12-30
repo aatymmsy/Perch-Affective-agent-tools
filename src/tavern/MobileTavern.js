@@ -94,20 +94,20 @@
   function bookFor(data, user) {
     const source = data?.character_book;
     if (!source?.entries || !Object.keys(source.entries).length) return null;
-    // Keep the original in the slot. A single entry above the world engine's
-    // entire request budget can never fit, but must not disable the other entries.
+    // Match the per-entry parser limit. Keep malformed siblings out of the request.
     const pairs = Object.entries(source.entries);
-    const fit = pairs.filter(([,entry]) => typeof entry?.content === 'string' && entry.content.length <= 12000);
+    const fit = pairs.filter(([,entry]) => typeof entry?.content === 'string' && entry.content.length <= 40000);
     const name = source.name || data.name;
     const book = fit.length ? window.MeijuWorldInfoEngine.parseWorldInfo(
       fit.length === pairs.length ? source : {...source, entries:Object.fromEntries(fit)}, name
     ) : {name,entries:[]};
     const context = names(data, user);
     for (const entry of book.entries) {
+      entry.originalBookText = entry.content;
       entry.content = codec.expand(entry.content, context);
       for (const field of ['key','keysecondary']) entry[field] = entry[field].map(s => codec.expand(s, context));
     }
-    return { ...book, skipped:pairs.length - fit.length, id:'mobile-embedded', enabled:true, adultOnly:source.adultOnly === true };
+    return { ...book, skipped:pairs.length - fit.length, id:'mobile-embedded', enabled:true };
   }
   function body(data, user) {
     const context = names(data, user);

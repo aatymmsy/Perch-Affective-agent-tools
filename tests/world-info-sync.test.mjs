@@ -34,7 +34,7 @@ test('paired LAN returns only the ordered world library, with change and deletio
     entries: { 0: { constant: true, content, position: 1 } }
   }) }).book;
   const first = add('阅读', '博物馆星期一闭馆。');
-  const second = add('限定', 'nsfw 标记用于测试分类。');
+  const second = add('限定', 'nsfw 作为旧版分类关键词，不应改变整本书的作用范围。');
   updateWorldInfo(store, second.id, { enabled: false });
 
   const pull = async query => {
@@ -47,7 +47,7 @@ test('paired LAN returns only the ordered world library, with change and deletio
   assert.equal(both.version, 1);
   assert.equal(both.serverId, serverId);
   assert.match(both.revision, /^[a-f0-9]{64}$/);
-  assert.deepEqual(both.books.map(book => [book.id, book.enabled, book.adultOnly]), [[first.id, true, false], [second.id, false, true]]);
+  assert.deepEqual(both.books.map(book => [book.id, book.enabled, book.adultOnly]), [[first.id, true, false], [second.id, false, false]]);
   assert.deepEqual(Object.keys(both.books[0]).sort(), ['adultOnly', 'enabled', 'entries', 'id', 'name']);
   assert.equal(both.books[0].entries[0].content, '博物馆星期一闭馆。');
   assert.deepEqual(await pull(both.revision), { version: 1, serverId, revision: both.revision, unchanged: true });

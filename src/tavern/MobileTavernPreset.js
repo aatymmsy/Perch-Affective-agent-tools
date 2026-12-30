@@ -83,7 +83,13 @@
       try { raw = JSON.parse(raw.replace(/^\uFEFF/, '')); }
       catch { throw new Error('预设文件不是有效的 JSON'); }
     }
-    const data = obj(raw?.data) && Array.isArray(raw.data.prompts) ? raw.data : raw;
+    if (Array.isArray(raw)) raw={prompts:raw};
+    const source = obj(raw?.preset) ? raw.preset : obj(raw?.data) && raw.data.prompts ? raw.data : raw;
+    const data = obj(source) ? {...(obj(source.sampling) ? source.sampling : {}), ...source} : source;
+    if (obj(data?.prompts)) data.prompts = Object.entries(data.prompts).map(([key,p]) =>
+      typeof p==='string' ? {identifier:key,content:p} : {identifier:key,...p});
+    if (Array.isArray(data?.prompts)) data.prompts = data.prompts.map((p,i) =>
+      obj(p) && !p.identifier && typeof p.content==='string' ? {...p, identifier:text(p.id)||'imported-'+i} : p);
     if (!obj(data) || raw.gameData || raw.entries || /^chara_card_/i.test(text(raw.spec))) {
       throw new Error('请选择酒馆的聊天补全预设 JSON');
     }

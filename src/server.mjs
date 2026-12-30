@@ -3,12 +3,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join, resolve, basename } from 'node:path';
 import { readFileSync, existsSync, mkdirSync, createReadStream, statSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { importJSON } from './json-import.mjs';
 import { Store, atomicJSON, phoneSlotNumber } from './store.mjs';
 import { TOOLS } from './tools.mjs';
 import { createSession } from './prompts.mjs';
-import { readUserPersona, saveUserPersona, readRoleImage, saveRoleImage, slotRoleKey } from './user-persona.mjs';
+import { readUserPersona, saveUserPersona, readRoleImage, saveRoleImage, slotRoleKey, hasSessionReferences } from './user-persona.mjs';
 import { resolvePersona, personaChoices, validatePersonaKey } from './persona.mjs';
 import { Agent, DIARY_REQUEST } from './agent.mjs';
+import { validateOpening } from './chat-opening.mjs';
 import { Approvals } from './approvals.mjs';
 import { completion, usageSummary, listModels } from './provider.mjs';
 import { PROVIDERS, normalizeBaseURL, inferProvider } from './providers.mjs';
@@ -18,7 +20,6 @@ import { LocalVoice } from './local-voice.mjs';
 import { activeMemories, indexDiaries, forgetMemory, migrateMemories } from './memory.mjs';
 import { chatScenePlaces, validateChatScene } from './chat-scene.mjs';
 import { isTurn } from './context.mjs';
-import { planAdultStyle } from './adult-style.mjs';
 import { tavernAsset } from './tavern-codecs.mjs';
 import { initializeDesktopPreset, desktopPreset } from './tavern-store.mjs';
 import { tavernRequest, tavernSummary, importLimit } from './tavern-api.mjs';
@@ -40,7 +41,7 @@ const scenePolicy = "default-src 'none'; script-src 'self' 'unsafe-inline'; styl
 const validChatId = value => typeof value === 'string' && value.length > 0 && value.length <= 160;
 const validChatRevision = value => typeof value === 'string' && /^\d{1,16}$/.test(value) && Number.isSafeInteger(Number(value));
 
-function visibleMessage({ reasoning_content, reasoning, adultStyleDirection, ...message }) { return message; }
+function visibleMessage({ reasoning_content, reasoning, adultStyleDirection, memoryPolicy, ...message }) { return message; }
 const diaryInProgress = session => session.pendingDiary && !['error', 'interrupted'].includes(session.status);
 
 function chatMessageView({ id, action, variants, ...row }) {
@@ -167,7 +168,7 @@ export async function startApp({ root = process.env.PERCH_DATA || process.env.ME
             return { ...summary, phoneSlot: phoneSlotNumber(slot), personaInfo, diaryCount: save.data.diary?.length || 0,
               ...tavernSummary(store, slot, shared) };
           });
-          const sessions = store.list('session').map(({ system, tools, profile, tavernRecall, ...s }) =>
+          const sessions = store.list('session').map(({ system, tools, profile, tavernRecall, openingPlan, ...s }) =>
             ({ ...s, status: sessionStatus(s), model: profile.model, permissions: profile.permissions }));
           return json(res, 200, { config: publicConfig(), scene: { available: Boolean(sceneDirectory) }, slots,
             slotAliases: store.list('slot_alias'), sessions, sync: sync.info(), syncStamp,
@@ -218,9 +219,8 @@ export async function startApp({ root = process.env.PERCH_DATA || process.env.ME
         }
         if (req.method === 'POST' && path === '/api/slots') { const body = await readJSON(req, 4096); return json(res, 200, store.createSlot(String(body.name || '新存档').slice(0, 100))); }
         if (req.method === 'POST' && path === '/api/import') {
-          const body = await readJSON(req, importLimit), existing = new Set(store.list('slot').map(s => s.id));
-          const slot = store.importSave(body.save, body.slotId);
-          return json(res, 200, { id: slot.id, phoneSlot: phoneSlotNumber(slot), replaced: existing.has(slot.id) });
+          const body = await readJSON(req, importLimit);
+          return json(res, 200, importJSON(store,body,publicConfig(),TOOLS));
         }
         const historyMatch = path.match(/^\/api\/slots\/([^/]+)\/chat-history(?:\/([\w.-]{1,160})(\/resume)?)?$/);
         if (historyMatch) {
@@ -274,10 +274,9 @@ export async function startApp({ root = process.env.PERCH_DATA || process.env.ME
           }
           if (req.method === 'POST' && action === 'persona') {
             // Two separate 10 MiB files plus base64 overhead. Validate each after decoding.
-            const b = await readJSON(req, 29 * 1024 * 1024);
+            const b = await readJSON(req, 64 * 1024 * 1024);
             if (b.persona === undefined && b.userPersona === undefined && b.roleImage === undefined) throw new Error('缺少人设');
-            if (b.persona !== undefined && (typeof b.persona !== 'string' || Buffer.byteLength(b.persona) > 100000))
-              throw new Error('角色人设应为不超过 100000 字节的文本');
+            if (b.persona !== undefined && typeof b.persona !== 'string') throw new Error('角色人设应为文本');
             store.transaction(() => {
               const target = store.get('slot', slotId);
               if (!target) throw new Error('槽位不存在');
@@ -303,7 +302,7 @@ export async function startApp({ root = process.env.PERCH_DATA || process.env.ME
               (typeof body.persona !== 'string' || !body.persona.trim()))
             return json(res, 400, { error: '临时人设无效' });
           const { backup } = body;
-          const { diaryLimit, diaryMessage, personaAges } = globalThis.MeijuSavedPersona;
+          const { diaryLimit, diaryMessage } = globalThis.MeijuSavedPersona;
           if (backup !== undefined && (!backup || typeof backup.diary !== 'string' || backup.diary.length > diaryLimit ||
               !backup.profile || typeof backup.profile !== 'object' || Array.isArray(backup.profile)))
             return json(res, 400, { error: '临时槽位资料无效' });
@@ -327,12 +326,11 @@ export async function startApp({ root = process.env.PERCH_DATA || process.env.ME
             if (backup && !backup.tavernCard) {
               const matchingProfile = { ...backup.profile, creatorNotes: backup.profile.creator_notes, personaDescription: persona.text };
               const turnId = `${rows.length}:${history.at(-1).content}`;
-              const session = { profile, personaAges: personaAges(backup.profile), system: [
+              const session = { profile, system: [
                 { role: 'system', content: '本会话人设（固定快照）：\n' + persona.text },
               ] };
               messages = withWorldInfo(messages, {}, worldInfoBooks(store), {
                 session, history, turnId, persona: matchingProfile, personaIndex: 0,
-                adult: Boolean(planAdultStyle(session, history, turnId)),
                 trigger: body.trigger === 'regenerate' ? 'regenerate' : 'normal',
               });
             }
@@ -375,7 +373,7 @@ export async function startApp({ root = process.env.PERCH_DATA || process.env.ME
           if (req.method === 'GET' && !action) {
             const chat = store.chatView(sessionId);
             const work = workView(chat.messages, store.list('work_event').filter(event => event.sessionId === sessionId));
-            return json(res, 200, { ...session, status: sessionStatus(session), chatRevision: String(chat.revision), effectivePermissions: config.permissions, approvals: approvals.list(sessionId), ...work, pendingQuestion: session.pendingQuestion ?? null, usage: usageSummary(store.usages(sessionId)), artifacts: store.list('artifact').filter(a => a.sessionId === sessionId) });
+            return json(res, 200, { ...session, openingPlan:undefined, hasReferences:hasSessionReferences(store, session), status: sessionStatus(session), chatRevision: String(chat.revision), effectivePermissions: config.permissions, approvals: approvals.list(sessionId), ...work, pendingQuestion: session.pendingQuestion ?? null, usage: usageSummary(store.usages(sessionId)), artifacts: store.list('artifact').filter(a => a.sessionId === sessionId) });
           }
           if (req.method === 'POST' && action === 'stop') { agent.stop(sessionId); return json(res, 200, { ok: true }); }
           if (req.method === 'POST' && action === 'variants') {
@@ -391,6 +389,10 @@ export async function startApp({ root = process.env.PERCH_DATA || process.env.ME
           if (req.method === 'POST' && action === 'run') {
             const b = await readJSON(req, 24 * 1024 * 1024);
             if (!b || typeof b !== 'object' || Array.isArray(b)) return json(res, 400, { error: '请求内容无效' });
+            try { validateOpening(b); }
+            catch (e) { return json(res, 400, { error: e.message }); }
+            if (b.resendReferences !== undefined && typeof b.resendReferences !== 'boolean')
+              return json(res, 400, { error: '再次参考图片应为布尔值' });
             if (b.work !== undefined && typeof b.work !== 'boolean') return json(res, 400, { error: '工作模式应为布尔值' });
             const current = store.get('session', sessionId);
             if (!current) return json(res, 404, { error: '会话不存在' });
@@ -428,7 +430,7 @@ export async function startApp({ root = process.env.PERCH_DATA || process.env.ME
                 res.write(JSON.stringify(view) + '\n');
               }
             };
-            try { await agent.run(sessionId, b.diary ? DIARY_REQUEST : b.text, emit, { retry: Boolean(b.retry), diary: Boolean(b.diary), firstSpeak: b.firstSpeak === true, images:b.diary?[]:b.images, variant, scene, work: b.work }); }
+            try { await agent.run(sessionId, b.diary ? DIARY_REQUEST : b.text, emit, { retry: Boolean(b.retry), diary: Boolean(b.diary), firstSpeak: b.firstSpeak === true, openingMode: b.openingMode, manualOpening: b.manualOpening, resendReferences: b.resendReferences === true, images:b.diary?[]:b.images, variant, scene, work: b.work }); }
             catch (error) { if (!sentError) emit({ type: 'error', error: error.message }); }
             res.end(); return;
           }

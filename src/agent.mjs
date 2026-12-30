@@ -1,22 +1,29 @@
 import { completion } from './provider.mjs';
 import { executeTool } from './tools.mjs';
 import { rememberChat, forgetMemory } from './memory.mjs';
-import { messageContent, contentText, contextChars } from './images.mjs';
+import { messageContent, contentText } from './images.mjs';
 import { id, hash } from './store.mjs';
-import { isTurn, modelHistory, prepareContext } from './context.mjs';
-import { addAdultStyleContext, planAdultStyle } from './adult-style.mjs';
+import { isTurn, modelHistory } from './context.mjs';
+import { validateOpening, makeOpening, selectedOpening, firstChatTurn, manualFirstMode, isManualFirst } from './chat-opening.mjs';
+import { chatRequest, chatResult, guardEmptyResult } from './chat-request.mjs';
 import { worldInfoBooks } from './world-info-library.mjs';
 import { sessionChatPersona } from './user-persona.mjs';
-import { activeTavern, prepareTavernTurn } from './tavern-engine.mjs';
+import { activeTavern } from './tavern-engine.mjs';
 import { TOOLS } from './tools.mjs';
 import { diarySummaries } from './diary-summary.mjs';
-import { validateChatScene, addChatSceneContext } from './chat-scene.mjs';
+import { validateChatScene } from './chat-scene.mjs';
 import { ASK_USER, actionableWork, validateWorkOption, prepareWork, workProgress, workQuestions, lastMessageId, toolLabel } from './work-mode.mjs';
 import { validDiaryTimestamp, diaryWritingTime, cleanDiaryWritingTime, stampDiary } from './diary-format.mjs';
 import '../public/conversation-starter.js';
 const starter = globalThis.MeijuConversationStarter;
 const scanWorldHistory = history => history.filter(row => row.role === 'user'
-  ? isTurn(row) && contentText(row.content) !== starter.request : row.role === 'assistant' && !row.tool_calls?.length);
+  ? isTurn(row) && !starter.isCue(row) : row.role === 'assistant' && !row.tool_calls?.length);
+// Freeze which rule applies to each stored answer. An old turn, a failed
+// output or a work task must not acquire new memories on the next startup.
+function memoryPolicy(chat, usage, result) {
+  return chat && usage.outcome === 'ok' && !result.message?.tool_calls?.length &&
+    (!result.finish || ['stop', 'end_turn'].includes(result.finish)) ? 'chat-v2' : 'skip';
+}
 const recoverable = session => ['error', 'interrupted'].includes(session.status);
 
 function repairToolTail(store, sessionId, history) {
@@ -44,7 +51,6 @@ function startTurn(store, session, text, options, ceiling) {
   if (!retry && session.pendingDiary) session = store.clearFailedDiary(session.id, DIARY_REQUEST);
   const diaryMode = retry ? Boolean(session.pendingDiary) : Boolean(options.diary);
   const work = prepareWork(session, text, options, ceiling);
-  const tavern = !work && !diaryMode ? activeTavern(store, session) : null;
   const history = store.messages(session.id);
   repairToolTail(store, session.id, history);
   if (!retry) {
@@ -54,7 +60,8 @@ function startTurn(store, session, text, options, ceiling) {
     if (options.firstSpeak) {
       if (diaryMode) throw new Error('主动开聊不能同时生成日记');
       if (history.length) throw new Error('已有聊天内容，可用空输入发送继续当前对话');
-      text = starter.request;
+      text = options.openingMode === 'diary' ? starter.diaryRequest
+        : options.openingMode === 'instant' ? starter.instantRequest : starter.request;
     }
     const last = history.at(-1);
     let answerImported = false;
@@ -67,12 +74,20 @@ function startTurn(store, session, text, options, ceiling) {
     }
     if (!answerImported) {
       const row = { role: 'user', content: messageContent(text || '', options.firstSpeak ? [] : options.images) };
+      if (options.firstSpeak && options.openingMode) {
+        row.openingMode = options.openingMode;
+        session.openingPlan = makeOpening(store, session, options.openingMode, options.scene);
+      }
+      if (options.resendReferences === true && !work && !diaryMode && !options.firstSpeak) row.resendReferences = true;
       if (failed && last?.role === 'user' && !Number.isInteger(last.tavernFloor) &&
           (isTurn(last) || /^上条回复因输出长度/.test(contentText(last.content)))) row.skipFailedInput = true;
+      const manual = options.manualOpening ?? (row.skipFailedInput && last.manualOpening);
+      if (manual && !work && !diaryMode && !options.firstSpeak &&
+          isManualFirst(session, modelHistory([...history, row]))) row.manualOpening = manual;
       store.append(session.id, row);
       history.push(row);
     }
-    if (session.title === '新会话') session.title = options.firstSpeak ? '随便聊聊' : text?.slice(0, 32) || (options.images?.length ? '图片交流' : '继续聊天');
+    if (session.title === '新会话') session.title = options.firstSpeak ? (options.openingMode === 'diary' ? '结合日记开场' : options.openingMode === 'instant' ? '即时开场' : '随便聊聊') : text?.slice(0, 32) || (options.images?.length ? '图片交流' : '继续聊天');
     session.pendingDiary = diaryMode;
     if (diaryMode) session.pendingDiaryMessageId = store.lastChatMessageId(session.id);
     else { delete session.pendingDiaryTimestamp; delete session.pendingDiaryMessageId; }
@@ -84,7 +99,11 @@ function startTurn(store, session, text, options, ceiling) {
   }
   session.status = 'running'; session.error = null;
   store.put('session', session);
-  return { session, work, diaryMode, tavern, history: modelHistory(history) };
+  const visible = modelHistory(history);
+  const opening = !work && !diaryMode ? selectedOpening(session, visible) : null;
+  const manualFirst = !work && !diaryMode ? manualFirstMode(store, session, visible, retry) : null;
+  const tavern = !work && !diaryMode && !opening && manualFirst !== 'light' ? activeTavern(store, session) : null;
+  return { session, work, diaryMode, tavern, opening, manualFirst, history: visible };
 }
 
 export class Agent {
@@ -117,6 +136,7 @@ export class Agent {
     if (session.status === 'running') throw new Error('会话正在运行');
     const scene = validateChatScene(options.scene);
     validateWorkOption(options.work);
+    validateOpening(options);
     if (options.variant !== undefined) return this.runChatVariant(session, text, emit, options, scene);
     if (recoverable(session) && session.pendingDiary && options.diary) options = { ...options, retry: true };
     const controller = new AbortController();
@@ -129,47 +149,45 @@ export class Agent {
     try {
       const turn = this.store.transaction(() => startTurn(this.store, session, text, options, this.policy.getWorkMaxTokens?.() ?? 32768));
       ({ session, work } = turn);
-      const { diaryMode, tavern, history } = turn;
+      const { diaryMode, tavern, history, opening, manualFirst } = turn;
       started = true;
-      const userPersona = !work && !diaryMode ? sessionChatPersona(this.store, session) : null;
+      const chat = !work && !diaryMode;
+      const first = chat && firstChatTurn(history);
+      const userPersona = chat ? sessionChatPersona(this.store, session, first || !!history.at(-1)?.resendReferences) : null;
       try { this.diarySummaries.begin(session); } catch { /* Derived memory cannot block a foreground reply. */ }
       workProgress(this.store, session, work, send, 'start', options.retry ? '继续上次未完成的工作' : '开始处理任务');
       let final = '', continuations = 0, emptyAttempts = 0;
       const turnId = work?.id || id(), profile = work?.profile || session.profile;
-      let adultStyle = !work && !diaryMode && !options.firstSpeak
-        ? planAdultStyle(session, history, turnId) : null;
-      let books = !work && !diaryMode ? worldInfoBooks(this.store) : [];
+      let books = chat && !opening && manualFirst !== 'light' ? worldInfoBooks(this.store) : [];
       const worldHistory = scanWorldHistory(history);
       for (let step = 0; step < 16; step++) {
         if (signal.aborted) throw new Error('任务已停止，已有内容已保留');
         if (work) work.round++;
-        let { messages, stats:context, tavernRecall } = prepareContext(this.store, session, {diary:diaryMode,work:!!work,permissions:this.policy.getPermissions?.(),tavern});
-        if (!work) messages = addChatSceneContext(this.store, session, messages, scene, { diary: diaryMode });
-        messages = addAdultStyleContext(messages, adultStyle);
-        const prepared = prepareTavernTurn(tavern, { messages, profile, stats: context, books, userPersona,
-          session, history: worldHistory, turnId, adult: Boolean(adultStyle) });
-        messages = prepared.messages;
-        context.sentChars = contextChars(messages);
+        const prepared = chatRequest(this.store, session, { opening, profile, userPersona, scene, tavern,
+          books, history:worldHistory, turnId, diary:diaryMode, work:!!work,
+          permissions:this.policy.getPermissions?.(), manualFirst: step === 0 || manualFirst === 'light' ? manualFirst : null });
+        const { messages, stats:context, tavernRecall } = prepared;
         session.contextCut=context.omittedMessages;this.store.put('session',session);
-        if (contextChars(messages) > session.profile.maxContextChars) throw new Error('会话已达到上下文保护上限，未删除历史；请新建会话继续');
+        if (context.sentChars > session.profile.maxContextChars) throw new Error('会话已达到上下文保护上限，未删除历史；请新建会话继续');
         send({ type: 'status', text: '正在等待模型…' });
         let tools = session.tools.some(t=>t.function.name==='history_read') ? session.tools : [...session.tools, TOOLS.find(t=>t.function.name==='history_read')];
         if (work) tools = [...tools.filter(t => t.function.name !== 'ask_user'), ASK_USER];
-        const chatOnly = Boolean(tavern || prepared.continued);
+        const chatOnly = Boolean(opening || manualFirst === 'light' || tavern?.data || tavern?.preset || prepared.continued);
         if (chatOnly) tools = undefined;
         session.requestPrefixHash=hash({system:messages.filter(m=>m.role==='system'),tools,profile:prepared.profile});this.store.put('session',session);
-        const result = await this.callModel(prepared.profile, this.getKey(prepared.profile), messages, tools, signal);
+        const modelResult = await this.callModel(prepared.profile, this.getKey(prepared.profile), messages, tools, signal);
         if (signal.aborted) throw new Error('任务已停止，已有内容已保留');
-        const usage = { ...result.usage, turnId, context, purpose:diaryMode?'diary':'chat', requestChars:contextChars(messages), images:messages.reduce((n,m)=>n+(Array.isArray(m.content)?m.content.filter(p=>p.type==='image_url').length:0),0) };
+        const {usage, result, meta} = chatResult(modelResult, context, opening, turnId, diaryMode ? 'diary' : 'chat');
         this.store.usage(sessionId, usage); send({ type: 'usage', usage });
         const raw = result.message;
         if (chatOnly && (raw.tool_calls?.length || raw.function_call)) throw new Error('聊天续写和酒馆聊天不执行工具调用，请通过工作模式发起操作');
-        const message = { role: 'assistant', content: typeof raw.content === 'string' ? raw.content : null };
+        const message = { role: 'assistant', content: typeof raw.content === 'string' ? raw.content : null, ...meta };
         if (diaryMode && typeof message.content === 'string') message.content = cleanDiaryWritingTime(message.content);
         if (raw.tool_calls?.length) message.tool_calls = raw.tool_calls.map(c => ({ id: c.id, type: 'function', function: { name: c.function.name, arguments: c.function.arguments } }));
         // Preserve provider reasoning fields verbatim when required by compatible endpoints.
         for (const key of ['reasoning_content', 'reasoning', 'refusal']) if (raw[key] !== undefined) message[key] = raw[key];
         if (!globalThis.MeijuSyncEngine.stripMemory(message.content||'').trim() && !message.tool_calls?.length) {
+          guardEmptyResult(usage);
           if (++emptyAttempts <= 1) { send({ type: 'status', text: '模型返回空内容，正在重试一次…' }); continue; }
           throw new Error('模型连续返回空内容，未生成空消息或空日记；可重试');
         }
@@ -178,9 +196,8 @@ export class Agent {
         else delete session.tavernRecall;
         if (diaryMode && !message.tool_calls?.length && (!result.finish || ['stop', 'end_turn'].includes(result.finish)))
           message.content = message.content.trimEnd() + '\n\n' + diaryWritingTime(session.pendingDiaryTimestamp);
-        if (message.tool_calls?.length) { adultStyle = null; books = []; }
-        if (adultStyle && !message.refusal && (!result.finish || ['stop', 'end_turn'].includes(result.finish)))
-          message.adultStyleDirection = adultStyle.id;
+        if (message.tool_calls?.length) books = [];
+        message.memoryPolicy = memoryPolicy(chat && !opening, usage, result);
         this.store.append(sessionId, message); messageEvent(message, !message.tool_calls?.length && (!result.finish || ['stop', 'end_turn'].includes(result.finish)) ? 'final' : 'detail');
         if (message.tool_calls?.length) {
           const images = [];
@@ -232,9 +249,9 @@ export class Agent {
           send({ type: 'diary', diary });
           final = diary.content;
         }
-        if (!diaryMode && !work) {
+        if (message.memoryPolicy === 'chat-v2') {
           const user = this.store.messages(sessionId).findLast(m=>m.role==='user'&& !/^上条回复因输出长度|^这是文件工具/.test(contentText(m.content)));
-          rememberChat(this.store, session.slotId, sessionId, user?.content === starter.request ? '' : user?.content || '', final);
+          if (user?.content && !starter.isCue(user)) rememberChat(this.store, session.slotId, sessionId, user.content, final);
         }
         const finalMessageId = work ? lastMessageId(this.store, sessionId) : undefined;
         session.status = 'idle'; delete session.pendingWork; this.store.put('session', session);
@@ -264,7 +281,10 @@ export class Agent {
       stage = this.store.beginChatVariant(sessionId, { action: variant.action, messageId: variant.messageId,
         expectedRevision: variant.expectedRevision, text, images: options.images });
       const store = stage.store, session = stage.session;
-      work = prepareWork(session, text, options, this.policy.getWorkMaxTokens?.() ?? 32768);
+      const history = modelHistory(store.messages(sessionId));
+      const opening = selectedOpening(session, history);
+      // Reopening a saved greeting cannot turn it into a work task.
+      work = opening ? null : prepareWork(session, text, options, this.policy.getWorkMaxTokens?.() ?? 32768);
       if (work) {
         const view = this.store.chatView(sessionId), target = view.messages.findIndex(row => row.id === variant.messageId);
         work.startMessageId = view.messages.slice(0, target + 1).findLast(row => row.role === 'user')?.id;
@@ -279,54 +299,45 @@ export class Agent {
       for (const key of ['tools', 'tool_choice', 'parallel_tool_calls', 'functions', 'function_call']) delete profile.extraBody[key];
       let final = '', emptyAttempts = 0, continuations = 0;
       const turnId = id();
-      const history = modelHistory(store.messages(sessionId));
       const roleChat = !work && !actionableWork(contentText(history.findLast(isTurn)?.content)) &&
         !this.store.list('work_event').some(event => event.sessionId === sessionId &&
           (event.startMessageId === stage.sourceUserId || event.finalMessageId === variant.messageId));
-      const adultStyle = roleChat
-        ? planAdultStyle(session, history, turnId, { reroll: variant.action === 'regenerate', alternatives: stage.alternatives }) : null;
-      const books = roleChat ? worldInfoBooks(this.store) : [];
-      const tavern = roleChat ? activeTavern(this.store, session) : null;
-      const userPersona = roleChat ? sessionChatPersona(this.store, session) : null;
+      const first = roleChat && firstChatTurn(history);
+      const manualFirst = roleChat ? manualFirstMode(store, session, history, true) : null;
+      const fullChat = roleChat && !opening && manualFirst !== 'light';
+      const books = fullChat ? worldInfoBooks(this.store) : [];
+      const tavern = fullChat ? activeTavern(this.store, session) : null;
+      const userPersona = roleChat ? sessionChatPersona(this.store, session, first || !!history.at(-1)?.resendReferences) : null;
       const worldHistory = scanWorldHistory(history);
       for (let step = 0; step < 16; step++) {
         if (signal.aborted) throw new Error('已停止生成，原版本和后续对话已保留');
         if (work) work.round++;
-        let { messages, stats: context, tavernRecall } = prepareContext(store, session, { work: !!work, workTools: false, permissions: this.policy.getPermissions?.(), tavern });
-        if (!work) messages = addChatSceneContext(this.store, session, messages, scene);
-        const firstHistory = messages.findIndex(row => row.role !== 'system');
-        messages.splice(firstHistory < 0 ? messages.length : firstHistory, 0,
-          { role: 'system', content: '本轮只重新生成当前用户输入对应的普通聊天回复，不调用工具、不执行或重做任何操作。历史工具记录只供理解已经发生的事情；不要声称刚刚重新执行了操作。' });
-        messages = addAdultStyleContext(messages, adultStyle);
-        const prepared = prepareTavernTurn(tavern, { messages, profile, stats: context, books, userPersona,
-          session, history: worldHistory, turnId, adult: Boolean(adultStyle),
-          trigger: variant.action === 'regenerate' ? 'regenerate' : 'normal'
-        });
-        messages = prepared.messages;
+        const prepared = chatRequest(store, session, { opening, profile, userPersona, scene, tavern,
+          books, history:worldHistory, turnId, work:!!work, permissions:this.policy.getPermissions?.(),
+          variant, manualFirst: step === 0 || manualFirst === 'light' ? manualFirst : null });
+        const { messages, stats:context, tavernRecall } = prepared;
         if (tavernRecall) session.tavernRecall = tavernRecall;
         else delete session.tavernRecall;
-        context.sentChars = contextChars(messages);
         session.contextCut = context.omittedMessages;
-        if (contextChars(messages) > session.profile.maxContextChars) throw new Error('会话已达到上下文保护上限，原版本已保留');
+        if (context.sentChars > session.profile.maxContextChars) throw new Error('会话已达到上下文保护上限，原版本已保留');
         send({ type: 'status', text: '正在等待模型…' });
         session.requestPrefixHash = hash({ system: messages.filter(row => row.role === 'system'), profile: prepared.profile });
         store.put('session', session);
-        const result = await this.callModel(prepared.profile, this.getKey(prepared.profile), messages, undefined, signal);
+        const modelResult = await this.callModel(prepared.profile, this.getKey(prepared.profile), messages, undefined, signal);
         if (signal.aborted) throw new Error('已停止生成，原版本和后续对话已保留');
-        const usage = { ...result.usage, turnId, context, purpose: 'chat', variantAction: variant.action,
-          requestChars: contextChars(messages), images: messages.reduce((n, m) => n + (Array.isArray(m.content) ? m.content.filter(p => p.type === 'image_url').length : 0), 0) };
+        const {usage, result, meta} = chatResult(modelResult, context, opening, turnId, 'chat', variant);
         store.usage(sessionId, usage); send({ type: 'usage', usage });
         const raw = result.message;
         if (!raw || raw.tool_calls?.length || raw.function_call) throw new Error('重新生成时模型返回了工具调用，未执行操作，原版本已保留');
-        const message = { role: 'assistant', content: typeof raw.content === 'string' ? raw.content : null };
+        const message = { role: 'assistant', content: typeof raw.content === 'string' ? raw.content : null, ...meta };
         for (const key of ['reasoning_content', 'reasoning', 'refusal']) if (raw[key] !== undefined) message[key] = raw[key];
         if (!globalThis.MeijuSyncEngine.stripMemory(message.content || '').trim()) {
+          guardEmptyResult(usage);
           if (++emptyAttempts <= 1) { send({ type: 'status', text: '模型返回空内容，正在重试一次…' }); continue; }
           throw new Error('模型连续返回空内容，原版本已保留');
         }
         emptyAttempts = 0;
-        if (adultStyle && !message.refusal && (!result.finish || ['stop', 'end_turn'].includes(result.finish)))
-          message.adultStyleDirection = adultStyle.id;
+        message.memoryPolicy = memoryPolicy(roleChat && !opening, usage, result);
         store.append(sessionId, message); send({ type: 'message', message,
           ...(work ? { workId: work.id, workStage: !result.finish || ['stop', 'end_turn'].includes(result.finish) ? 'final' : 'detail' } : {}) });
         final += message.content || '';
@@ -342,8 +353,8 @@ export class Agent {
         const published = await stage.commit(); committed = true;
         // Publish first. Failed/cancelled drafts cannot create durable notes, and
         // an optional memory failure cannot turn a committed reply into failure.
-        try { if (!work) {
-          rememberChat(this.store, session.slotId, sessionId, user?.content === starter.request ? '' : user?.content || '', final);
+        try { if (message.memoryPolicy === 'chat-v2') {
+          if (user?.content && !starter.isCue(user)) rememberChat(this.store, session.slotId, sessionId, user.content, final);
         } } catch {}
         try { if (work) {
           if (variant.action === 'edit') work.startMessageId = published?.messageId || work.startMessageId;

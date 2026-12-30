@@ -1,6 +1,6 @@
 {
   "name": "perch-desktop",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "A local-first AI companion that remembers conversations and gets desktop work done.",
   "type": "module",

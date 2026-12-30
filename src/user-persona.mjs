@@ -27,7 +27,17 @@ export function chatPersona(store, key) {
   const roleImage = readRoleImage(store, key);
   return roleImage ? { ...user, roleImage } : user;
 }
-export function sessionChatPersona(store, session) {
+export function sessionChatPersona(store, session, includeImages = true) {
+  // Don't load or base64-encode the two reference blobs on text-only turns.
+  if (!includeImages) return store.db.prepare('SELECT description FROM user_persona WHERE id=1').get() || null;
+  return chatPersona(store, sessionRoleKey(store, session));
+}
+export function hasSessionReferences(store, session) {
+  if (store.db.prepare('SELECT 1 FROM user_persona WHERE id=1 AND image IS NOT NULL').get()) return true;
+  const key = sessionRoleKey(store, session);
+  return Boolean(key && store.db.prepare('SELECT 1 FROM role_images WHERE role=?').get(key));
+}
+function sessionRoleKey(store, session) {
   let key = session.roleImageKey;
   if (key === undefined) {
     // Pre-upgrade sessions only have a text snapshot. Never borrow the
@@ -39,7 +49,7 @@ export function sessionChatPersona(store, session) {
     if (persona && text === persona.text) key = slotRoleKey(slot, persona);
     else if (session.personaSource === 'override') key = roleImageKey(text);
   }
-  return chatPersona(store,key);
+  return key;
 }
 
 // Store one global reference, independent of slot saves and message history.

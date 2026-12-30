@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+- Render single-asterisk thoughts like parenthetical asides while preserving saved replies, code and literal text.
+- Add brief and full manual openings, diary and instant starters, and labeled local suggestions for unavailable starter replies.
+- Send reference pictures on the first turn or on demand. Show response outcomes and context composition.
+- Improve everyday memory extraction and deduplication. Skip refusals and support opting out per turn.
+- Add a collapsible sidebar, independent chat imports and separate controls for local and global world books.
+- Sync independent spaces, character overrides and compatible diary summaries with paired clients. Preserve conflicts.
+
 ## 0.3.0 — 2026-12-16
 
 - Limit the starter to new chats and support empty sends for continuation, including Gemini-compatible endpoints.

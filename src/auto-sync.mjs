@@ -1,5 +1,7 @@
 import '../public/sync-engine.js';
 import { id, hasSaveFile, validateSave } from './store.mjs';
+import { tavernCardKey } from './persona.mjs';
+import { bookSignature, mergeBookPrefs } from './tavern-store.mjs';
 import { indexDiaries, saveMemory, forgetMemory } from './memory.mjs';
 const engine = globalThis.MeijuSyncEngine;
 
@@ -10,7 +12,7 @@ export function portableMemory(store, slotId) {
   const forgotten = store.list('memory_tombstone').filter(m => m.id.startsWith(prefix)).map(m => ({ key: m.id.slice(prefix.length), timestamp: m.timestamp }));
   return engine.mergeMemories({ records, forgotten });
 }
-function importMemory(store, slotId, bundle) {
+export function importMemory(store, slotId, bundle) {
   for (const m of bundle.forgotten) {
     const old = store.list('memory').find(row => row.slotId === slotId && row.sourceKey === m.key);
     if (old) forgetMemory(store, old.id);
@@ -19,11 +21,12 @@ function importMemory(store, slotId, bundle) {
   for (const m of bundle.records) saveMemory(store, { slotId, sourceKey: m.key, parentKey: m.parentKey, content: m.content, source: m.source || '双端同步记忆', kind: m.kind, timestamp: m.timestamp });
   indexDiaries(store, slotId);
 }
-export function reconcile(store, number, body, deviceId) {
+export function reconcile(store, number, body, deviceId, independent) {
   if (!Number.isInteger(number) || number < 1 || number > 10) throw new Error('同步槽位号无效');
   if (body.save != null) { validateSave(body.save); if (body.save.slotId !== number || !hasSaveFile(body.save)) throw new Error('来源槽位号不匹配或为空'); }
   return store.transaction(() => {
-    const { old, empty, local } = store.phoneSyncTarget(number);
+    let { old, empty, local } = store.phoneSyncTarget(number);
+    if (old && independent?.(store,old)) { local=old; old=null; }
     if (old ? body.remoteId !== old.id || body.baseRevision !== old.revision : body.remoteId != null || body.baseRevision != null) {
       const e = new Error('电脑存档在同步期间发生变化，请再次点击同步'); e.status = 409; throw e;
     }
@@ -31,6 +34,14 @@ export function reconcile(store, number, body, deviceId) {
     if (pc) pc.data.localMemory = engine.mergeMemories(pc.data.localMemory, portableMemory(store, old.id));
     const merged = engine.mergeSaves(pc, body.save || null, number);
     if (!merged.save) return { empty: true, number };
+    const pcCard = pc?.data.prompts?.[tavernCardKey];
+    const phoneCard = body.save?.data?.prompts?.[tavernCardKey];
+    if (pcCard && phoneCard && (pcCard.meiju?.bookPrefs || phoneCard.meiju?.bookPrefs) &&
+        bookSignature(pcCard) === bookSignature(phoneCard)) {
+      const record = merged.save.data.prompts[tavernCardKey];
+      mergeBookPrefs(record, pcCard.meiju?.bookPrefs);
+      mergeBookPrefs(record, phoneCard.meiju?.bookPrefs);
+    }
     const changedPC = !old || engine.stable(engine.meaningful(old.save)) !== engine.stable(engine.meaningful(merged.save));
     let next = old;
     if (changedPC) {

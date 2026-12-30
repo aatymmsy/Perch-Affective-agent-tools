@@ -5,6 +5,9 @@ const deletingSessions = new Set();
 let activeRun = null, startingRun = false;
 let deleteSlotTarget = null, deletingSlot = false;
 const starter = MeijuConversationStarter;
+const openingButtons = document.querySelectorAll('#opening-choices [data-opening-mode]');
+const referenceButton = $('#resend-references');
+let referenceSession = null;
 let pendingImages = [], preparingImages = 0;
 let pendingApprovals = [], permissionSaving = false;
 let workGroups = new Map(), pendingQuestion = null, renderedQuestionId = null, questionSaving = false;
@@ -89,23 +92,41 @@ const temporaryChat = MeijuTemporaryChat.mount(async (messages, signal, slot, pe
 temporaryChat.disabled = true;
 $('.header-actions').prepend(temporaryChat);
 
+// Desktop layout is a persistent preference. The narrow overlay is transient:
+// selecting a chat or starting a new one should only dismiss the overlay.
+const sidebarKey = 'meiju-sidebar-collapsed';
+let desktopCollapsed = false;
+try { desktopCollapsed = localStorage.getItem(sidebarKey) === '1'; } catch {}
 function setSidebar(open, restoreFocus = true) {
   const sidebar = $('#workspace-sidebar'), toggle = $('#sidebar-toggle');
-  const compact = sidebarMedia.matches;
-  const wasOpen = toggle.getAttribute('aria-expanded') === 'true';
-  open = compact && open;
-  sidebar.inert = compact && !open;
-  $('main').inert = open;
-  document.body.classList.toggle('sidebar-open', open);
-  $('#sidebar-backdrop').hidden = !open;
-  toggle.setAttribute('aria-expanded', String(open));
-  if (open) $('#sidebar-close').focus({ preventScroll: true });
-  else if (wasOpen && compact && restoreFocus) toggle.focus({ preventScroll: true });
+  const compact = sidebarMedia.matches, drawer = compact && open;
+  const visible = compact ? drawer : !desktopCollapsed;
+  const focusWasInside = sidebar.contains(document.activeElement);
+  const wasOpen = document.body.classList.contains('sidebar-open');
+  sidebar.hidden = !compact && desktopCollapsed;
+  sidebar.inert = !visible;
+  $('main').inert = drawer;
+  document.body.classList.toggle('sidebar-open', drawer);
+  $('#sidebar-backdrop').hidden = !drawer;
+  toggle.hidden = !compact && visible;
+  toggle.setAttribute('aria-expanded', String(visible));
+  if (drawer) $('#sidebar-close').focus({ preventScroll: true });
+  else if (restoreFocus && !visible && (wasOpen || focusWasInside)) toggle.focus({ preventScroll: true });
 }
-$('#sidebar-toggle').onclick = () => setSidebar(true);
-$('#sidebar-close').onclick = $('#sidebar-backdrop').onclick = () => setSidebar(false);
+function collapseDesktop(collapsed) {
+  const scroll = $('#chat-scroll');
+  const atEnd = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 3;
+  desktopCollapsed = collapsed;
+  try { localStorage.setItem(sidebarKey, collapsed ? '1' : '0'); } catch {}
+  setSidebar(false, false);
+  if (atEnd) scrollBottom();
+  $(collapsed ? '#sidebar-toggle' : '#sidebar-close').focus({ preventScroll: true });
+}
+$('#sidebar-toggle').onclick = () => sidebarMedia.matches ? setSidebar(true) : collapseDesktop(false);
+$('#sidebar-close').onclick = () => sidebarMedia.matches ? setSidebar(false) : collapseDesktop(true);
+$('#sidebar-backdrop').onclick = () => setSidebar(false);
 sidebarMedia.addEventListener('change', () => setSidebar(false));
-setSidebar(false);
+setSidebar(false, false);
 
 const usageDetails = $('#usage-details');
 document.addEventListener('pointerdown', event => {
@@ -339,6 +360,7 @@ async function selectSession(key, options = {}) {
   if (options.preserveScroll) $('#chat-scroll').scrollTop = previousScroll; else scrollBottom();
 }
 function chatStarted() { return Boolean(session?.messages?.length); }
+function freshChat() { return !chatStarted() && !session?.originId && session?.tavernEnd == null; }
 function failedRound() { return session?.status === 'error' || session?.status === 'interrupted'; }
 function canReplyAgain() {
   return failedRound() && !session.pendingDiary && !session.pendingWork && session.messages.at(-1)?.role === 'user';
@@ -353,10 +375,23 @@ function canContinueChat() {
 function controls() {
   const noSlot = !currentSlot(), locked = busy || startingRun || deletingSlot || !!messageOperation;
   temporaryChat.disabled = noSlot || deletingSlot;
-  $('#first-speak').disabled = locked || noSlot || Boolean(session?.closed) || chatStarted();
-  $('#first-speak').title = chatStarted() ? '仅在新会话开场时可用' : '让当前角色先开启一个话题，草稿会保留。';
+  const mode = $('#run-mode'), fresh = !noSlot && !session?.closed && freshChat();
+  if (!fresh && mode.value === 'full') mode.value = 'auto';
+  mode.querySelector('[value="full"]').hidden = !fresh;
+  mode.querySelector('[value="auto"]').textContent = fresh ? '精简开场' : '自动';
+  mode.title = fresh ? '手动首句默认使用精简人设。选择完整开场可带上预设、世界书和记忆。' : '下一次发送方式';
+  const canChat = !noSlot && !session?.closed && mode.value !== 'work';
+  const canOpen = canChat && !chatStarted();
+  $('#opening-choices').hidden = !canOpen;
+  for (const button of openingButtons) button.disabled = locked || !canOpen;
+  referenceButton.hidden = !canChat || !chatStarted() || !session?.hasReferences;
+  referenceButton.disabled = locked || referenceButton.hidden;
+  if (referenceSession !== sessionId || referenceButton.hidden) referenceSession = null;
+  referenceButton.setAttribute('aria-pressed', String(!!referenceSession));
+  referenceButton.querySelector('span').textContent = referenceSession ? '下次附参考图 ✓' : '再次参考图片';
   $('#chat-input').placeholder = canContinueChat()
     ? canReplyAgain() ? '输入新消息，或留空发送让角色重新回复' : '输入消息，或留空发送让角色继续写'
+    : fresh && canChat ? mode.value === 'full' ? '由你开场，使用完整预设与背景' : '说句话、写个动作或发张图，由你开场'
     : inputHint;
   $('#retry').disabled = locked || noSlot || Boolean(session?.closed);
   $('#tavern-presets').disabled = locked || noSlot || !tavern || state.sessions.some(s => s.slotId === slotId && s.status === 'running');
@@ -618,7 +653,13 @@ document.addEventListener('click', event => {
   area.scrollTop += Math.max(0, Math.min(foot.bottom - view.bottom + 12, foot.top - view.top - 12));
 });
 function renderMessage(m) {
-  if (m.role === 'user' && m.content === starter.request) return element('article', starter.label, 'message conversation-cue');
+  if (m.role === 'user' && typeof m.content === 'string') {
+    const mode = m.openingMode && starter.modeOf?.(m.content);
+    if (m.content === starter.request || mode) {
+      const label = m.content === starter.request ? starter.label : mode === 'diary' ? '结合日记开场' : '即时开场';
+      return element('article', label, 'message conversation-cue');
+    }
+  }
   const box = element('article', undefined, `message ${m.role}`);
   if (m.role === 'tool') {
     const details = element('details', undefined, 'tool-detail'); details.append(element('summary', '工具结果 · 点击展开'), element('pre', plainText(m.content))); box.append(details); return box;
@@ -626,6 +667,13 @@ function renderMessage(m) {
   box.append(element('div', m.role === 'user' ? '你' : '回复', 'message-label'));
   if (m.workId && m.workStage === 'start') box.querySelector('.message-label').append(element('span', '工作', 'tag'));
   if (m.role==='assistant'){
+    if (m.openingFallback || m.openingNoDiary) {
+      const label = box.querySelector('.message-label');
+      const reason = { refusal: '模型拒答', filtered: '接口过滤', empty: '空回复' }[m.openingFallback];
+      if (reason) label.textContent = '本地开场 · ' + reason;
+      if (m.openingNoDiary) label.append(element('span', '没有合适的日记，已即时开场', 'tag'));
+      label.classList.add('opening-note');
+    }
     const raw = plainText(m.content);
     const story = !m.workId && /<(?:ta|tw)_/i.test(raw) && element('div', MeijuDisplay.visible(raw), 'message-content');
     if (story && globalThis.MeijuTavernReading?.render(story)) {
@@ -657,6 +705,24 @@ function showUsage(summary) {
   $('#token-usage').textContent=t?.requests?`本轮 ${t.requests} 次请求 · 输入 ${n(t.input)}（未缓存 ${n(t.uncached)}）· 输出 ${n(t.output)}${t.reasoning?'（含推理 '+n(t.reasoning)+'）':''}　｜　本会话累计输入 ${n(summary.totalInput)}（含缓存），未缓存 ${n(summary.uncached)}，输出 ${n(summary.output)}`:'';
   $('#cache-note').textContent = !summary.requests ? '固定内容优先复用；首次请求的缓存由服务商建立。' : summary.last?.ratio == null ? '服务商未上报缓存明细，无法判断命中率。' : summary.requests === 1 ? '会话首轮 · 已命中 ' + percent(summary.last.ratio) + '。新内容需要建立缓存，继续相同上下文更利于复用。' : '按服务商实际用量统计；人设、模型、历史压缩或缓存过期都可能影响复用。';
   const context=summary.last?.context;
+  const parts = context?.parts, grid = $('#context-parts');
+  grid.hidden = $('#context-parts-note').hidden = !parts;
+  grid.replaceChildren();
+  if (parts) {
+    for (const [key, label] of Object.entries({role:'人设', instructions:'预设及指令', world:'世界书',
+        diary:'日记', summary:'累计摘要', memory:'近期记忆', chat:'对话及附件说明', images:'图片'})) {
+      const pair = element('div');
+      pair.append(element('dt', label), element('dd', n(parts[key]) + (key === 'images' ? ' 张' : ' 字符')));
+      grid.append(pair);
+    }
+  }
+  const opening = context?.opening;
+  const outcome = {refusal:'模型拒答',filtered:'接口过滤',empty:'空回复',ok:'已返回'}[summary.last?.outcome];
+  const source = context?.manualOpening ? (context.manualOpening === 'light' ? '手动开场 · 精简' : '手动开场 · 完整')
+    : opening ? opening.usedDiary ? '结合日记开场' : opening.mode === 'diary' ? '无合适日记，已即时开场' : '即时开场' : '';
+  const note = $('#request-outcome');
+  note.textContent = [source, outcome, summary.last?.finish === 'length' ? '达到输出上限' : ''].filter(Boolean).join(' · ');
+  note.hidden = !note.textContent;
   const worldInfo=context?.worldInfo;
   const worldInfoNote=worldInfo?.count>0 ? ' · 世界书命中 ' + n(worldInfo.count) + ' 条' : '';
   $('#context-info').textContent=context?`本次发送 ${n(context.sentChars)} 字符 · 原始上下文 ${n(context.sourceChars)} 字符 · 较早 ${n(context.omittedMessages)} 条按需回查（完整历史保留；图片成本以接口用量为准）`+worldInfoNote:'发送消息后显示实际发送的上下文大小';
@@ -666,8 +732,10 @@ function scrollBottom() {
   scroll.scrollTop = $('#messages').childElementCount ? scroll.scrollHeight : 0;
 }
 async function newSession() { if (busy || deletingSlot || !currentSlot()) return; const s = await api('/sessions', { slotId }); await selectSession(s.id); setSidebar(false, false); $('#chat-input').focus(); }
-async function run({ text, diary = false, retry = false, firstSpeak = false, variant, view }) {
+async function run({ text, diary = false, retry = false, openingMode, variant, view }) {
   if (busy || startingRun || messageOperation || deletingSlot || !currentSlot() || session?.closed || variant && messageChangesLocked()) return;
+  const firstSpeak = openingMode === 'diary' || openingMode === 'instant';
+  if (firstSpeak && (chatStarted() || $('#run-mode').value === 'work')) return;
   startingRun = true; controls();
   try { if (!sessionId) await newSession(); }
   finally { startingRun = false; controls(); }
@@ -676,13 +744,26 @@ async function run({ text, diary = false, retry = false, firstSpeak = false, var
   busy = true; streaming = true; controls(); $('#retry').hidden = true;
   const composerValue = $('#chat-input').value;
   const images=diary||retry||firstSpeak||variant?[]:pendingImages.map(m=>m.url);
-  if (!retry && !variant && (text || images.length || firstSpeak || diary)) { $('#messages').append(renderMessage({ role: 'user', content: firstSpeak ? starter.request : diary ? '结束本次会话并生成日记。' : images.length?[{type:'text',text:text||'请看看这些图片。'},...images.map(url=>({type:'image_url',image_url:{url}}))]:text })); scrollBottom(); }
+  if (!retry && !variant && (text || images.length || firstSpeak || diary)) {
+    const content = firstSpeak ? ((openingMode === 'diary' ? starter.diaryRequest : starter.instantRequest) || starter.request)
+      : diary ? '结束本次会话并生成日记。'
+      : images.length ? [{ type: 'text', text: text || '请看看这些图片。' }, ...images.map(url => ({ type: 'image_url', image_url: { url } }))]
+      : text;
+    $('#messages').append(renderMessage({ role: 'user', content, openingMode }));
+    scrollBottom();
+  }
   $('#status').textContent = variant ? '正在重新生成，原版本会保留…' : '已提交，正在处理…';
   let failed = false, failure = null, eventError = '';
   try {
     const payload = variant ? { variant, ...(typeof text === 'string' ? { text } : {}) } : { text, diary, retry, firstSpeak, images, expectedRevision: session.chatRevision };
+    if (firstSpeak) payload.openingMode = openingMode;
     const selectedScene = sceneContext(diary); if (selectedScene) payload.scene = selectedScene;
     if (!diary && $('#run-mode').value === 'work') payload.work = true;
+    if (freshChat() && !payload.work && !firstSpeak && !retry && !variant && !diary && (text || images.length))
+      payload.manualOpening = $('#run-mode').value === 'full' ? 'full' : 'light';
+    if (referenceSession === runningId && !payload.work && !firstSpeak && !retry && !variant && !diary && (text || images.length)) {
+      payload.resendReferences = true;
+    }
     const response = await fetch(`/api/sessions/${sessionId}/run`, { method: 'POST', headers: { 'X-Agent-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     if (!response.ok) throw new Error((await response.json()).error);
     if(!diary&&!retry&&!firstSpeak&&!variant){if ($('#chat-input').value === composerValue) $('#chat-input').value = '';pendingImages=[];renderPendingImages();}
@@ -698,6 +779,8 @@ async function run({ text, diary = false, retry = false, firstSpeak = false, var
       if (e.type === 'approval_result') { pendingApprovals = pendingApprovals.filter(a => a.id !== e.id); showApprovals(); $('#status').textContent = e.status === 'approved' ? '已批准，正在处理…' : '操作未执行'; }
       if (e.type === 'message' && !variant) { appendLiveMessage(e); scrollBottom(); }
       if (e.type === 'done' && variant && view && typeof e.messageId === 'string') view.id = e.messageId;
+      if (payload.resendReferences && (e.type === 'status' || e.type === 'usage' || e.type === 'done'))
+        referenceSession = null;
       if (e.type === 'usage') $('#cache-last').textContent = e.usage.ratio === null ? '未上报' : `${(e.usage.ratio * 100).toFixed(1)}%`;
       if (e.type === 'diary') toast('日记已保存，会话已结束');
       if (e.type === 'error') { failed = true; eventError = e.error; toast(e.error); }
@@ -961,8 +1044,13 @@ personaForm.onsubmit = async e => {
       await refresh();
       if (slotId === d.slot) await newSession();
     }
+    if (!start && session && slotId === d.slot) {
+      session.hasReferences = Boolean(d.image || d.roleImage);
+      controls();
+    }
     if (d === personaDraft) personaDialog.close();
-    toast(start ? '已使用当前人设新开会话，旧聊天记录保留' : '人设已保存，从下一条消息生效');
+    toast(start ? '已使用当前人设新开会话，旧聊天记录保留' :
+      session?.messages?.length && session.hasReferences ? '人设已保存，需要看图时可点「再次参考图片」' : '人设已保存，从下一条消息生效');
   } catch (err) {
     if (d === personaDraft) personaError.textContent = err.message;
     else toast(err.message);
@@ -1020,6 +1108,40 @@ personaForm.elements.persona.oninput = () => {
   const reload = $('#world-info-reload'), deleteForm = $('#world-info-delete-form');
   const deleteError = deleteForm.querySelector('.form-error');
   let books = [], loaded = false, pending = false, deleting = null;
+  const localSection = $('#world-info-local'), localList = $('#world-info-local-list');
+  function renderLocal(owner, data) {
+    localSection.hidden = !data?.books?.length;
+    $('#world-info-local-name').textContent = owner ? owner.name + ' · 仅当前角色生效，覆盖人设时也可使用' : '';
+    localList.replaceChildren(...(data?.books || []).map(book => {
+      const row = element('li', undefined, 'world-info-row');
+      const details = element('div'), actions = element('div',undefined,'world-info-row-actions');
+      const type = book.key === 'embedded' ? '卡内' : '附加';
+      details.append(element('strong',book.name),element('small',type+' · '+book.entryCount+' 条','muted'));
+      const label = element('label',undefined,'check'), enabled = element('input');
+      enabled.type = 'checkbox'; enabled.checked = book.enabled;
+      enabled.setAttribute('aria-label', '启用局部世界书「'+book.name+'」');
+      enabled.dataset.localBook = book.key;
+      enabled.onchange = async () => {
+        const next = enabled.checked;
+        try {
+          await runWorldInfo('正在保存…', async () => {
+            if (owner.id !== slotId) throw Error('当前角色已切换，请重新读取');
+            const saved = await api('/tavern/slots/'+encodeURIComponent(owner.id)+'/books',
+              { revision:data.revision, key:book.key, enabled:next });
+            renderLocal(owner,saved);
+            status.textContent = '局部世界书「'+book.name+'」'+(next?'已启用':'已停用');
+          });
+          localList.querySelector('[data-local-book="'+CSS.escape(book.key)+'"]')?.focus({preventScroll:true});
+        } catch (cause) {
+          enabled.checked = book.enabled;
+          status.textContent = '';
+          showError(error,cause.message); reload.hidden = false;
+        }
+      };
+      label.append(enabled,element('span','启用')); actions.append(label); row.append(details,actions);
+      return row;
+    }));
+  }
 
   function showError(node, message = '') {
     node.textContent = message;
@@ -1050,15 +1172,14 @@ personaForm.elements.persona.oninput = () => {
       const row = element('li', undefined, 'world-info-row');
       row.dataset.bookId = book.id;
       const details = element('div');
-      const scope = book.adultOnly ? ' · 仅成年场景' : '';
-      details.append(element('strong', book.name), element('small', book.entryCount + ' 条 · ' + book.activeCount + ' 条启用' + scope, 'muted'));
+      details.append(element('strong', book.name), element('small', book.entryCount + ' 条 · ' + book.activeCount + ' 条启用', 'muted'));
       const actions = element('div', undefined, 'world-info-row-actions');
       const label = element('label', undefined, 'check');
       const enabled = element('input');
       enabled.type = 'checkbox';
       enabled.checked = book.enabled;
       enabled.dataset.worldInfoField = 'enabled';
-      enabled.setAttribute('aria-label', '启用世界书「' + book.name + '」');
+      enabled.setAttribute('aria-label', '启用全局世界书「' + book.name + '」');
       enabled.onchange = async () => {
         if (pending) return;
         const requested = enabled.checked;
@@ -1101,12 +1222,18 @@ personaForm.elements.persona.oninput = () => {
     if (pending) return;
     try {
       await runWorldInfo('正在读取世界书…', async () => {
-        ({ books } = await api('/world-info'));
+        const owner = currentSlot();
+        const [globalData, localData] = await Promise.all([
+          api('/world-info'),
+          owner?.tavernCard ? api('/tavern/slots/'+encodeURIComponent(owner.id)+'/books') : null
+        ]);
+        books = globalData.books;
+        renderLocal(owner,localData);
         loaded = true;
         renderBooks();
       });
       status.textContent = '';
-      importer.focus({ preventScroll: true });
+      (localList.querySelector('input') || importer).focus({ preventScroll: true });
     } catch (cause) {
       status.textContent = '';
       showError(error, cause.message);
@@ -1116,6 +1243,7 @@ personaForm.elements.persona.oninput = () => {
   opener.onclick = () => {
     failures.replaceChildren();
     failures.hidden = true;
+    renderLocal(null,null);
     dialog.showModal();
     readBooks();
   };
@@ -1131,7 +1259,7 @@ personaForm.elements.persona.oninput = () => {
       let imported = 0, duplicates = 0;
       for (const file of selected) {
         try {
-          const { book, duplicate } = await api('/world-info/import', { name: file.name, content: await file.text() });
+          const { book, duplicate } = await api('/world-info/import', { name: file.name, content: await readImportText(file) });
           updateBook(book);
           if (duplicate) duplicates++;
           else imported++;
@@ -1199,8 +1327,32 @@ $('#message-edit-form').onsubmit = async event => {
 $('#new-session').onclick = safe(newSession);
 $('#slot-select').onchange = safe(async e => { slotId = e.target.value; sessionId = null; session = null; await refresh(); const latest = state.sessions.filter(s => s.slotId === slotId).at(-1); if (latest) await selectSession(latest.id); else await newSession(); setSidebar(false); });
 $('#add-slot').onclick = safe(async () => { const s = await api('/slots', { name: `存档 ${state.slots.length + 1}` }); slotId = s.id; sessionId = null; await refresh(); await newSession(); });
+async function readImportText(file) {
+  return globalThis.MeijuTavernCard?.decode
+    ? globalThis.MeijuTavernCard.decode(new Uint8Array(await file.arrayBuffer())) : file.text();
+}
 $('#import-save').onclick = () => $('#import-file').click();
-$('#import-file').onchange = safe(async e => { const file = e.target.files[0]; if (!file) return; try { const save = JSON.parse(await file.text()); const s = await api('/import', { save }); slotId = s.id; sessionId = null; session = null; await refresh(); await newSession(); toast(!s.phoneSlot ? '已导入本机酒馆存档' : s.replaced ? `已更新槽位 ${s.phoneSlot}，原档已备份；新会话使用导入人设` : `已导入槽位 ${s.phoneSlot}`); } finally { e.target.value = ''; } });
+$('#import-file').onchange = safe(async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const text = await readImportText(file);
+    const s = await api('/import', { save:text, filename:file.name });
+    slotId = s.id; sessionId = null; session = null;
+    await refresh();
+    // A partial save can contain several characters but no selected one.
+    // The file is already imported. Let the user pick before creating a session.
+    if (!s.sessionId && currentSlot()?.personaInfo?.error) {
+      $('#messages').replaceChildren(); $('#artifacts').replaceChildren(); $('#retry').hidden = true;
+      $('#session-title').textContent = currentSlot().name;
+      $('#status').textContent = '文件已导入，请选择角色或填写人设覆盖';
+      await $('#persona-button').onclick();
+      return;
+    }
+    if (s.sessionId) await selectSession(s.sessionId); else await newSession();
+    toast(!s.phoneSlot ? '已导入独立聊天空间，可同步到手机' : s.replaced
+      ? `已更新槽位 ${s.phoneSlot}，原档已备份；新会话使用导入人设` : `已导入槽位 ${s.phoneSlot}`);
+  } finally { e.target.value = ''; }
+});
 $('#export-save').onclick = safe(async () => { const save = await api(`/slots/${slotId}/export`); download(new Blob([JSON.stringify(save, null, 2)], { type: 'application/json' }), `Perch_槽位${save.slotId ?? '桌面'}_桌面导出.json`); });
 function renderPendingImages(){ $('#image-preview').replaceChildren(...pendingImages.map((item,i)=>{const box=element('div'),img=element('img');img.src=item.url;img.alt=item.name;const remove=element('button','×');remove.type='button';remove.setAttribute('aria-label','移除图片 '+item.name);remove.onclick=()=>{pendingImages.splice(i,1);renderPendingImages();};box.append(img,remove);return box;})); }
 async function addImages(files){
@@ -1221,7 +1373,13 @@ $('#chat-form').onsubmit = safe(async e => {
   else if (canContinueChat()) await run(canReplyAgain() ? { retry:true } : { text:'' });
 });
 $('#chat-input').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#chat-form').requestSubmit(); } };
-$('#first-speak').onclick = safe(() => run({ firstSpeak: true }));
+for (const button of openingButtons) {
+  button.onclick = safe(() => run({ openingMode: button.dataset.openingMode }));
+}
+referenceButton.onclick = () => {
+  referenceSession = referenceSession === sessionId ? null : sessionId;
+  controls();
+};
 $('#retry').onclick = safe(() => run({ retry: true }));
 $('#stop').onclick = safe(() => api(`/sessions/${sessionId}/stop`, {}));
 $('#finish-session').onclick = safe(() => run({ diary: true }));
@@ -1299,6 +1457,7 @@ async function entries(kind, title) {
     summaryView = { owner, path: `/slots/${owner}/diary-summary` };
     refreshSummary(summaryView);
   }
+  $('#memory-hint').hidden = kind !== 'memories';
   $('#synced-history').hidden = kind !== 'diaries';
   $('#tavern-history').hidden = kind !== 'diaries' || !slot?.hasArchive;
   $('#tavern-counts').textContent = slot?.hasArchive ? `${slot.summaryCount} 条总结 · ${slot.rowCount} 层原文` : '';
@@ -1461,6 +1620,15 @@ function syncCompletion(last) {
   for (const [key, label] of [['persona','用户人设'], ['preset','酒馆预设'], ['roles','角色参考图']]) {
     const status = result?.chatSettings?.[key];
     if (status) parts.push(label + ' ' + status);
+  }
+  if (result?.spaces?.total) parts.push('已同步独立聊天空间 '+result.spaces.total+' 个');
+  if (Number.isInteger(result?.roleOverrides) && result.roleOverrides > 0)
+    parts.push('角色人设覆盖已写回电脑 '+result.roleOverrides+' 份');
+  const summaries = result?.diarySummaries;
+  if (Number.isInteger(summaries?.toPC) && Number.isInteger(summaries?.toPhone)) {
+    parts.push('累计日记摘要到电脑 '+summaries.toPC+' 份，到手机 '+summaries.toPhone+' 份'+
+      (summaries.conflicts ? '，'+summaries.conflicts+' 处差异已各自保留' : '')+
+      (summaries.skipped ? '，跳过 '+summaries.skipped+' 份，请稍后再同步' : ''));
   }
   const history = result?.chatHistory;
   if (Number.isInteger(history?.toPC) && Number.isInteger(history?.toPhone)) {

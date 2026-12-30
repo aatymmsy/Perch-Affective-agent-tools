@@ -12,18 +12,11 @@ const invitation = '开始双方自愿的虚构成人亲密互动，角色先开
 const marker = /【本轮成人文风】/;
 const providerReply = (content, finish = 'stop') => ({ message: { content }, finish, usage: { input: 100, output: 10 } });
 
-function setup(t, description = persona, ages = null) {
-  const root = mkdtempSync(join(tmpdir(), 'meiju-adult-style-'));
+function setup(t) {
+  const root = mkdtempSync(join(tmpdir(), 'meiju-style-'));
   const store = new Store(root);
-  const slot = ages ? store.importSave({ slotId: 2, data: {
-    gameData: { characterSystemData: { currentPersonaPackId: 'selected' } },
-    diary: [],
-    prompts: {
-      other: { data: { description: '其他人设', age: 37 } },
-      selected: { data: { description, age: ages[0], characters: ages.slice(1).map(age => ({ age })) } }
-    }
-  } }) : store.createSlot();
-  if (!ages) store.updatePersona(slot.id, description);
+  const slot=store.createSlot();
+  store.updatePersona(slot.id, persona);
   const config = { model: 'fixture', workspace: root, maxContextChars: 60000, permissions: 'workspace', historyChars: 12000 };
   const session = createSession(store, slot.id, config, []);
   const requests = [];
@@ -57,109 +50,52 @@ function regenerate(fixture, target = fixture.view().messages.at(-1)) {
   } });
 }
 
-test('known adult partners get conditional explicit phrasing on demand with immutable persona and request-only instructions', async t => {
-  const f = setup(t);
-  await f.run('普通话题');
-  assert.equal(instruction(f), '');
-  f.store.updatePersona(f.slot.id, '新的槽位人设未确认年龄。');
-  await f.run('想听骚话喵');
-  assert.match(instruction(f), /台词默认直白露骨/);
-  assert.match(instruction(f), /双方自愿/);
-  assert.deepEqual(f.request().slice(0, f.session.system.length), f.session.system);
-  assert.deepEqual(f.store.get('session', f.session.id).system, f.session.system);
-  assert.deepEqual(f.request().filter(row => row.role === 'user').map(row => row.content), ['普通话题', '想听骚话喵']);
-  assert.equal(f.history().length, 4);
-  assert.doesNotMatch(JSON.stringify(f.history()), marker);
-  assert.ok(f.history().at(-1).adultStyleDirection);
-
-  await f.run('慢一点');
-  assert.match(instruction(f), /表达方向为「放慢节奏」/);
-  assert.doesNotMatch(JSON.stringify(f.request()), /adultStyleDirection/);
-  await f.run('先停一下');
-  assert.equal(instruction(f), '');
-  await f.run('继续');
-  assert.equal(instruction(f), '');
-  await f.run('双方还没有同意成人亲密互动');
-  assert.equal(instruction(f), '');
-  await f.run('双方尚未明确同意成人亲密互动');
-  assert.equal(instruction(f), '');
-});
-
-test('age-unknown and known-minor roles stay outside adult drafting, including age declarations older than six turns', async t => {
-  const unknown = setup(t, '年龄未知的虚构角色，她和 {{user}} 熟悉。');
-  await unknown.run('露骨一点（凑近）');
-  assert.equal(instruction(unknown), '');
-
-  const tagged = setup(t, persona + '\n[职业: 高中生]');
-  await tagged.run(invitation);
-  assert.equal(instruction(tagged), '');
-
-  const structured = setup(t, persona, [29, 17]);
-  assert.deepEqual(structured.session.personaAges, [29, 17]);
-  assert.doesNotMatch(JSON.stringify(structured.session.system), /personaAges|17/);
-  await structured.run(invitation);
-  assert.equal(instruction(structured), '');
-
-  const incompleteCast = setup(t, persona, [29, null]);
-  assert.deepEqual(incompleteCast.session.personaAges, [29, null]);
-  await incompleteCast.run('淫语');
-  assert.equal(instruction(incompleteCast), '');
-
-  const unknownActor = setup(t, '她和 {{user}} 是熟悉的伴侣。玩家角色 29 岁。');
-  await unknownActor.run('淫语');
-  assert.equal(instruction(unknownActor), '');
-
-  const prior = setup(t);
-  prior.store.append(prior.session.id, { role: 'user', content: '对方现在16岁。' });
-  for (let i = 0; i < 7; i++) {
-    prior.store.append(prior.session.id, { role: 'user', content: '旧轮次' + i });
-    prior.store.append(prior.session.id, { role: 'assistant', content: '已有回复' + i });
-  }
-  await prior.run(invitation);
-  assert.equal(instruction(prior), '');
-
-  const pastAge = setup(t, persona + ' 她17岁时曾在这里上学。');
-  await pastAge.run('露骨一点（凑近）');
-  assert.match(instruction(pastAge), /台词默认直白露骨/);
-});
-
-test('one-tap regeneration rotates all four directions and retains selected branch without quoting discarded text', async t => {
-  const f = setup(t);
-  let replyCount = 0;
-  f.replyWith(() => providerReply('独有候选编号' + ++replyCount));
+test('旧世界书按条目条件匹配，聊天、续写、重抽不再切换额外文风',async t=>{
+  const f=setup(t);
+  const {parseWorldInfo}=await import('../src/world-info.mjs');
+  const book=parseWorldInfo({entries:[
+    {constant:true,content:'文风条目'},
+    {key:['湖面'],content:'湖水倒影'},
+    {constant:true,disable:true,content:'关闭的条目'}
+  ]},'旧库');
+  f.store.put('world_info',{...book,id:'legacy',enabled:true,adultOnly:true});
+  await f.run('你好');
+  assert.match(JSON.stringify(f.request()),/文风条目/);
+  assert.doesNotMatch(JSON.stringify(f.request()),/湖水倒影|关闭的条目/);
   await f.run(invitation);
-  const original = f.view().messages.at(-1);
-  const directions = [original.adultStyleDirection];
-  for (let i = 0; i < 3; i++) {
-    await regenerate(f);
-    assert.match(instruction(f), /台词默认直白露骨/);
-    assert.match(instruction(f), /同一轮的另一种回答/);
-    assert.doesNotMatch(JSON.stringify(f.request()), /独有候选编号|adultStyleDirection/);
-    assert.deepEqual(f.request().filter(row => row.role !== 'system'), [{ role: 'user', content: invitation }]);
-    directions.push(f.history().at(-1).adultStyleDirection);
-  }
-  assert.deepEqual(new Set(directions), new Set(['direct', 'playful', 'lead', 'slow']));
-  assert.equal(f.requests.length, 4);
-  const selected = f.view().messages.at(-1);
-  assert.equal(selected.variants.count, 4);
-  f.store.selectChatVariant(f.session.id, { messageId: selected.id, versionId: original.id, expectedRevision: f.view().revision });
-  assert.equal(f.history().at(-1).adultStyleDirection, directions[0]);
-  assert.equal(f.history().at(-1).content, '独有候选编号1');
   await regenerate(f);
-  assert.notEqual(f.history().at(-1).adultStyleDirection, directions[0]);
+  await f.run('');
+  for (const {messages} of f.requests) {
+    assert.doesNotMatch(JSON.stringify(messages),marker);
+    assert.equal(messages.filter(row=>row.content.includes('文风条目')).length,1);
+  }
+  assert.ok(!f.history().some(m=>m.adultStyleDirection));
+  await f.run('我们看向湖面');
+  assert.match(JSON.stringify(f.request()),/湖水倒影/);
 });
 
-test('automatic output-length continuation uses one style choice and annotates the completed reply only', async t => {
-  const f = setup(t);
-  let i = 0;
-  f.replyWith(() => ++i === 1 ? providerReply('示例前段', 'length') : providerReply('示例后段'));
-  await f.run(invitation);
-  const guides = f.requests.map(request => request.messages.find(row => row.role === 'system' && marker.test(row.content)).content);
-  assert.equal(guides.length, 2);
-  assert.equal(guides[0], guides[1]);
-  assert.ok(!Object.hasOwn(f.history()[1], 'adultStyleDirection'));
-  assert.ok(f.history().at(-1).adultStyleDirection);
-  assert.doesNotMatch(JSON.stringify(f.request()), /adultStyleDirection/);
+test('世界书和预设共用总上下文，超过原限额的常驻条目可同时发出，剩余不足则保留整条',async t=>{
+  const {withWorldInfo}=await import('../src/world-info-library.mjs');
+  const {parseWorldInfo}=await import('../src/world-info.mjs');
+  const {contextChars}=await import('../src/images.mjs');
+  const book={...parseWorldInfo({entries:[
+    {constant:true,content:'甲'.repeat(29000),order:100},
+    {constant:true,content:'乙'.repeat(30000),order:50}
+  ]},'书'),id:'book',enabled:true};
+  const messages=[{role:'user',content:'你好'}];
+  const session={profile:{maxContextChars:70000}};
+  const render=rows=>[{role:'system',content:'预设'.repeat(4000)},...rows];
+  let stats={};
+  const full=withWorldInfo(messages,stats,[book],{session},render);
+  assert.equal(stats.worldInfo.count,2);
+  assert.ok(contextChars(full)>66000);
+  session.profile.maxContextChars=61000;
+  stats={};
+  const fit=withWorldInfo(messages,stats,[book],{session},render);
+  assert.equal(stats.worldInfo.count,1);
+  assert.ok(contextChars(fit)<61000);
+  assert.ok(fit.some(r=>r.content.endsWith('甲'.repeat(29000))));
+  assert.ok(!fit.some(r=>r.content.includes('乙')));
 });
 
 test('work, old work rerolls, first-speak and diary bypass the adult-only style', async t => {
