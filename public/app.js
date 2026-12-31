@@ -70,11 +70,60 @@ $('#tavern-card').onclick = safe(() => tavern.openCard());
 $('#tavern-import').onclick = safe(() => tavern.openImport());
 $('#tavern-presets').onclick = safe(() => tavern.openPresets());
 $('#tavern-history').onclick = safe(() => tavern.openHistory());
+
+// Browser permission and this device's preference are independent of model
+// permissions. Never put conversation text or session titles on the lock screen.
+const notifyReply = (() => {
+  const button = $('#reply-notifications');
+  const key = 'perch-reply-notifications';
+  const supported = window.isSecureContext && typeof window.Notification === 'function';
+  const blocked = '通知被拦截，请在浏览器的网站权限中允许通知。';
+  let muted = false, latest;
+  try { muted = localStorage.getItem(key) === 'off'; } catch {}
+  const enabled = () => supported && !muted && Notification.permission === 'granted';
+  function render() {
+    button.setAttribute('aria-pressed', String(enabled()));
+    button.title = !supported ? '当前窗口不支持系统通知'
+      : enabled() ? '关闭系统回复通知' : '开启系统回复通知，不显示聊天内容';
+  }
+  button.onclick = async () => {
+    if (!supported) return toast(button.title);
+    button.disabled = true;
+    try {
+      const turnOn = !enabled();
+      if (turnOn && Notification.permission === 'default') await Notification.requestPermission();
+      if (turnOn && Notification.permission !== 'granted')
+        return toast(Notification.permission === 'denied' ? blocked : '未开启通知，点击铃铛可再次授权。');
+      muted = !turnOn;
+      try { localStorage.setItem(key, muted ? 'off' : 'on'); } catch {}
+      if (muted) latest?.close();
+      toast(muted ? '回复通知已关闭' : '回复通知已开启，系统弹窗不会显示聊天内容。');
+    } catch { toast('无法设置通知，请检查浏览器的网站权限。'); }
+    finally { button.disabled = false; render(); }
+  };
+  window.addEventListener('focus', render);
+  window.addEventListener('storage', event => {
+    if (event.key === key) { muted = event.newValue === 'off'; render(); }
+  });
+  render();
+  return () => {
+    try {
+      if (!enabled()) return;
+      const notice = new Notification('栖 · 收到新回复', {
+        body: '点击返回会话', icon: '/icon-256.png', tag: 'perch-reply'
+      });
+      latest = notice;
+      notice.onclick = () => { window.focus(); notice.close(); };
+      notice.onclose = () => { if (notice === latest) latest = null; };
+      notice.onerror = () => toast('回复已完成，未能显示系统通知。');
+    } catch { toast('回复已完成，未能显示系统通知。'); }
+  };
+})();
+
 const temporaryChat = MeijuTemporaryChat.mount(async (messages, signal, slot, persona, slotImport, trigger, useCurrentPersona) => {
   const backup = slotImport ? { diary: slotImport.diary ?? '', profile: slotImport.profile,
     tavernCard: slotImport.tavernCard, meiju: slotImport.meiju } : undefined;
-  const result = await api('/temporary-chat', { slotId: slot, messages, persona, backup, trigger, useCurrentPersona }, { signal });
-  return result.text;
+  return api('/temporary-chat', { slotId: slot, messages, persona, backup, trigger, useCurrentPersona }, { signal });
 }, () => slotId, async (slot, signal) => {
   const marker = '本会话人设（固定快照）：\n';
   const snapshot = session?.id === sessionId && session?.slotId === slot
@@ -88,15 +137,12 @@ const temporaryChat = MeijuTemporaryChat.mount(async (messages, signal, slot, pe
   const { current } = await api('/slots/' + encodeURIComponent(slot) + '/persona', undefined, { signal });
   if (current.error) throw new Error(current.error);
   return current.text;
-});
+}, notifyReply);
 temporaryChat.disabled = true;
-$('.header-actions').prepend(temporaryChat);
+$('#header-new-session').after(temporaryChat);
 
-// Desktop layout is a persistent preference. The narrow overlay is transient:
-// selecting a chat or starting a new one should only dismiss the overlay.
-const sidebarKey = 'meiju-sidebar-collapsed';
-let desktopCollapsed = false;
-try { desktopCollapsed = localStorage.getItem(sidebarKey) === '1'; } catch {}
+// Start folded on every launch. A narrow window uses its own temporary drawer.
+let desktopCollapsed = true;
 function setSidebar(open, restoreFocus = true) {
   const sidebar = $('#workspace-sidebar'), toggle = $('#sidebar-toggle');
   const compact = sidebarMedia.matches, drawer = compact && open;
@@ -117,7 +163,6 @@ function collapseDesktop(collapsed) {
   const scroll = $('#chat-scroll');
   const atEnd = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 3;
   desktopCollapsed = collapsed;
-  try { localStorage.setItem(sidebarKey, collapsed ? '1' : '0'); } catch {}
   setSidebar(false, false);
   if (atEnd) scrollBottom();
   $(collapsed ? '#sidebar-toggle' : '#sidebar-close').focus({ preventScroll: true });
@@ -402,7 +447,7 @@ function controls() {
   $('#finish-session').disabled = locked || !session || session.closed || !session.messages.length;
   $('#chat-input').disabled = deletingSlot || noSlot || Boolean(session?.closed);
   $('#run-mode').disabled = locked || noSlot || Boolean(session?.closed);
-  for (const key of ['#new-session', '#slot-select', '#persona-button']) $(key).disabled = locked || noSlot;
+  for (const key of ['#new-session', '#header-new-session', '#slot-select', '#persona-button']) $(key).disabled = locked || noSlot;
   for (const key of ['#export-save', '#diary-list', '#memory-list']) $(key).disabled = deletingSlot || noSlot;
   for (const key of ['#add-slot', '#import-save']) $(key).disabled = locked;
   $('#delete-slot').disabled = locked || noSlot || state.sessions.some(s => s.slotId === slotId && s.status === 'running');
@@ -488,6 +533,24 @@ function closeMessageEditor(restore = true) {
   const dialog = $('#message-edit-dialog'), previous = editingMessage;
   if (dialog?.open) dialog.close(); editingMessage = null;
   if (restore && previous?.source?.isConnected) previous.source.focus({ preventScroll: true });
+}
+function previewEditedInput(id, text) {
+  // The branch is committed only when a reply arrives. Show the submitted
+  // text immediately without changing its stored version or attachments.
+  const row = messageRow(id);
+  if (!row) return;
+  const original = row.querySelector('.message-content');
+  const preview = element('div', text, 'message-content');
+  preview.hidden = !text;
+  if (original) original.replaceWith(preview);
+  else row.querySelector('.message-label')?.after(preview);
+  // A session refresh replaces the row. Restore it here only if it survived
+  // (for example, when both the request and the refresh failed).
+  return () => {
+    if (!preview.isConnected) return;
+    if (original) preview.replaceWith(original);
+    else preview.remove();
+  };
 }
 function openMessageEditor(message, source, initial, failure = '') {
   if (busy || startingRun || messageOperation || messageChangesLocked() && !failure) return;
@@ -754,6 +817,7 @@ async function run({ text, diary = false, retry = false, openingMode, variant, v
   }
   $('#status').textContent = variant ? '正在重新生成，原版本会保留…' : '已提交，正在处理…';
   let failed = false, failure = null, eventError = '';
+  let completed = false, replyUsage, hasReply = false;
   try {
     const payload = variant ? { variant, ...(typeof text === 'string' ? { text } : {}) } : { text, diary, retry, firstSpeak, images, expectedRevision: session.chatRevision };
     if (firstSpeak) payload.openingMode = openingMode;
@@ -778,6 +842,12 @@ async function run({ text, diary = false, retry = false, openingMode, variant, v
       if (e.type === 'approval') { pendingApprovals = [e.approval]; showApprovals(); $('#status').textContent = '等待你确认操作，暂未执行'; }
       if (e.type === 'approval_result') { pendingApprovals = pendingApprovals.filter(a => a.id !== e.id); showApprovals(); $('#status').textContent = e.status === 'approved' ? '已批准，正在处理…' : '操作未执行'; }
       if (e.type === 'message' && !variant) { appendLiveMessage(e); scrollBottom(); }
+      if (e.type === 'usage') { replyUsage = e.usage; hasReply = false; }
+      if (e.type === 'message' && e.message.role === 'assistant') {
+        hasReply = !e.message.tool_calls?.length && !e.message.openingFallback &&
+          MeijuDisplay.parts(plainText(e.message.content)).length > 0;
+      }
+      if (e.type === 'done') completed = true;
       if (e.type === 'done' && variant && view && typeof e.messageId === 'string') view.id = e.messageId;
       if (payload.resendReferences && (e.type === 'status' || e.type === 'usage' || e.type === 'done'))
         referenceSession = null;
@@ -787,6 +857,11 @@ async function run({ text, diary = false, retry = false, openingMode, variant, v
     };
     for (;;) { const { value, done } = await reader.read(); buffer += decoder.decode(value, { stream: !done }); let end; while ((end = buffer.indexOf('\n')) >= 0) { const line = buffer.slice(0, end); buffer = buffer.slice(end + 1); if (line) event(JSON.parse(line)); } if (done) break; }
     if (buffer.trim()) event(JSON.parse(buffer));
+    // One notification per completed run, including edits and retries. Tool
+    // calls, split replies and locally generated fallbacks are not completions.
+    if (completed && !failed && hasReply && !diary && replyUsage?.purpose === 'chat' &&
+        replyUsage.outcome === 'ok' && replyUsage.finish !== 'length' &&
+        activeRun === runKey && !deletingSessions.has(runningId)) notifyReply();
   } catch (error) { failed = true; failure = error; }
   finally {
     if (activeRun === runKey) {
@@ -1314,6 +1389,7 @@ $('#message-edit-form').onsubmit = async event => {
   if (!text && !hasImages) { $('#message-edit-error').textContent = '输入不能为空'; $('#message-edit-input').focus(); return; }
   const view = captureMessageView(editing.message.messageId, 'edit', editing.source);
   closeMessageEditor(false);
+  const restoreInput = previewEditedInput(editing.message.messageId, text);
   try {
     await run({ text, variant: { messageId: editing.message.messageId, action: 'edit', expectedRevision: editing.revision }, view });
   } catch (error) {
@@ -1322,9 +1398,14 @@ $('#message-edit-form').onsubmit = async event => {
       if (current) { openMessageEditor(current, messageRow(current.messageId)?.querySelector('[data-message-action="edit"]'), text, error.message); return; }
     }
     toast(error.message);
-  }
+  } finally { restoreInput?.(); }
 };
-$('#new-session').onclick = safe(newSession);
+$('#new-session').onclick = $('#header-new-session').onclick = safe(async () => {
+  if (startingRun || busy || messageOperation || deletingSlot || !currentSlot()) return;
+  startingRun = true; controls();
+  try { await newSession(); }
+  finally { startingRun = false; controls(); }
+});
 $('#slot-select').onchange = safe(async e => { slotId = e.target.value; sessionId = null; session = null; await refresh(); const latest = state.sessions.filter(s => s.slotId === slotId).at(-1); if (latest) await selectSession(latest.id); else await newSession(); setSidebar(false); });
 $('#add-slot').onclick = safe(async () => { const s = await api('/slots', { name: `存档 ${state.slots.length + 1}` }); slotId = s.id; sessionId = null; await refresh(); await newSession(); });
 async function readImportText(file) {

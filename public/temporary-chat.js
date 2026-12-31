@@ -152,7 +152,7 @@
     return { text };
   }
 
-  function mount(reply, getSlot, loadPersona) {
+  function mount(reply, getSlot, loadPersona, onReply) {
     const fileHint = window.MeijuTavernCard ? 'PNG、JSON、TXT、MD' : 'JSON、TXT、MD';
     const entry = button('临时对话', 'chat');
     entry.id = 'temporary-chat';
@@ -235,6 +235,15 @@
       editSave.disabled = editInput.readOnly || !editInput.value.trim() || editInput.value.trim() === original;
     }
 
+    function openEdit(group, text = selected(group).content, failure = '') {
+      owner.editTarget = group;
+      editInput.value = text;
+      editError.textContent = failure;
+      paintEdit();
+      editDialog.showModal();
+      editInput.focus();
+    }
+
     function closeEdit() {
       if (owner) owner.editTarget = null;
       editDialog.close();
@@ -299,14 +308,7 @@
         return node;
       };
       actions.append(role === 'user'
-        ? action('edit', '编辑', '编辑这条输入', () => {
-          owner.editTarget = group;
-          editInput.value = selected(group).content;
-          editError.textContent = '';
-          paintEdit();
-          editDialog.showModal();
-          editInput.focus();
-        })
+        ? action('edit', '编辑', '编辑这条输入', () => openEdit(group))
         : action('regenerate', '重新输出', '重新输出这条回复', () => requestReply('regenerate', '', group)));
       if (group.versions.length > 1) {
         const versions = document.createElement('span');
@@ -458,7 +460,12 @@
       const controller = new AbortController();
       const view = group && messageView(index, action);
       const regenerating = regenerate && list.children[index]?.querySelector('[data-action="regenerate"]');
+      const preview = editing && list.children[index]?.querySelector('.temporary-chat-message');
       current.pending = { controller };
+      if (editing) {
+        closeEdit();
+        if (preview) preview.textContent = text;
+      }
       lockMessageActions(true);
       if (regenerating) {
         regenerating.textContent = '正在输出…';
@@ -466,15 +473,14 @@
       }
       if (!group) input.value = '';
       status.textContent = group ? '正在重新生成…' : '正在回复…';
-      if (editing) editError.textContent = '正在重新生成…';
       paint();
-      paintEdit();
       const sent = !group && bubble('user', text);
       if (sent) { list.append(sent); list.scrollTop = list.scrollHeight; }
-      let committed = false;
+      let committed = false, editFailure = '', response;
       try {
-        const result = cleanReply(await reply(context(prefix, text), controller.signal, current.slot, persona, current.slotImport,
-          regenerate ? 'regenerate' : 'normal', !current.custom));
+        response = await reply(context(prefix, text), controller.signal, current.slot, persona, current.slotImport,
+          regenerate ? 'regenerate' : 'normal', !current.custom);
+        const result = cleanReply(typeof response === 'string' ? response : response?.text);
         if (owner !== current || !dialog.open) return;
         if (!result) throw new Error('模型没有返回正文');
         if (group) {
@@ -488,19 +494,21 @@
         }
         committed = true;
         status.textContent = '';
-        if (editing) closeEdit();
       } catch (error) {
         if (owner !== current || !dialog.open) return;
         if (sent) { sent.remove(); input.value = text; }
         const failure = error.message || '这条消息未发送成功，请重试';
         status.textContent = editing ? '' : failure;
-        if (editing) editError.textContent = failure;
+        if (editing) {
+          if (preview) preview.textContent = selected(group).content;
+          editFailure = failure;
+        }
       } finally {
         if (owner === current && dialog.open) {
           current.pending = null;
           paint();
-          paintEdit();
           lockMessageActions(false);
+          if (editFailure) openEdit(group, text, editFailure);
           if (regenerating) {
             regenerating.textContent = '重新输出';
             regenerating.removeAttribute('aria-busy');
@@ -512,6 +520,7 @@
             sent.replaceWith(bubble('user', text, user), bubble('assistant', selected(answer).content, answer));
             list.scrollTop = list.scrollHeight;
           }
+          if (committed && response?.outcome === 'ok') onReply?.();
         }
       }
     }

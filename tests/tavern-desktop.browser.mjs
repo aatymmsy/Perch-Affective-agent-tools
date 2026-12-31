@@ -21,9 +21,12 @@ test('桌面完整链路 · 酒馆体验包、检索、继续生成、预设和�
     calls.push({messages:structuredClone(messages), tools});
     return {message:{content:calls.length === 1 ? story : '天色暗下来了。'},finish:'stop',usage:{}};
   }});
-  t.after(async () => { await app.close(); rmSync(root,{recursive:true,force:true}); });
-  const browser = await chromium.launch({headless:true});
-  t.after(() => browser.close());
+  let browser;
+  t.after(async () => {
+    try { await browser?.close(); }
+    finally { await app.close(); rmSync(root, { recursive: true, force: true }); }
+  });
+  browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({viewport:{width:1350,height:860}});
   page.setDefaultTimeout(5000);
   page.on('pageerror', e => errors.push(e.message));
@@ -42,6 +45,7 @@ test('桌面完整链路 · 酒馆体验包、检索、继续生成、预设和�
     await ready();
     const home = await page.inputValue('#slot-select');
     await chat.fill('给旧槽保留的草稿');
+    await page.click('#sidebar-toggle');
     await page.click('#tavern-import');
     await modal.locator('input[type=file]').first().setInputFiles(demo);
     await modal.getByText('连续总结至').waitFor();
@@ -112,6 +116,7 @@ test('桌面完整链路 · 酒馆体验包、检索、继续生成、预设和�
     await page.reload();
     await latest.getByText('天色暗下来了。',{exact:true}).first().waitFor();
     assert.match(await page.locator('#tavern-preset-name').textContent(),/副本/);
+    await page.click('#sidebar-toggle');
     await page.click('#tavern-card');
     await modal.locator('input[type=file]').setInputFiles({name:'青禾.json',mimeType:'application/json',
       buffer:Buffer.from(JSON.stringify({name:'青禾',description:'旧书店店员。',first_mes:'{{user}}，这本给你。'}))});

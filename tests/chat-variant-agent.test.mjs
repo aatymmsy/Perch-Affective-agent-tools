@@ -73,14 +73,39 @@ test('earlier regeneration stages locally until success, cuts at the same user, 
   assert.deepEqual(f.store.messages(f.session.id), newContinued);
 });
 
+test('first input titles follow successful edits and version changes but leave named conversations intact', async t => {
+  const f = setup(t), old = await twoRounds(f);
+  const title = () => f.store.get('session', f.session.id).title;
+  const first = () => view(f).messages[0];
+  const revised = '改过的第一句'.repeat(8);
+  f.respond(() => { throw new Error('模拟失败'); });
+  await assert.rejects(change(f, first().id, 'edit', revised), /模拟失败/);
+  assert.equal(title(), old.session.title);
+  f.respond(() => reply());
+  await change(f, first().id, 'edit', revised);
+  const edited = first();
+  assert.equal(title(), revised.slice(0, 32));
+  select(f, edited, old.view.messages[0]);
+  assert.equal(title(), old.session.title);
+  select(f, first(), edited);
+  assert.equal(title(), revised.slice(0, 32));
+  f.store.put('session', { ...f.store.get('session', f.session.id), title: '保留的标题' });
+  await change(f, first().id, 'edit', '再修改一次');
+  assert.equal(title(), '保留的标题');
+  select(f, first(), edited);
+  assert.equal(title(), '保留的标题');
+});
+
 test('editing preserves the original attachment without resending and restores the entire old branch', async t => {
   const f = setup(t); await send(f, '原图问题', { images: [image] }); await send(f, '旧后续');
   const old = f.store.messages(f.session.id), target = view(f).messages[0];
   await change(f, target.id, 'edit', '修改后的图片问题');
+  assert.equal(f.store.get('session', f.session.id).title, '修改后的图片问题');
   const user = f.requests.at(-1).messages.findLast(m => m.role === 'user');
   assert.equal(contentText(user.content), '修改后的图片问题'); assert.equal(user.content.find(p => p.type === 'image_url').image_url.url, image);
   assert.equal(f.store.messages(f.session.id).length, 2); let current = view(f).messages[0]; assert.equal(current.variants.count, 2);
   select(f, current, current.variants.versions.find(v => v.id !== current.variants.selectedId)); assert.deepEqual(f.store.messages(f.session.id), old);
+  assert.equal(f.store.get('session', f.session.id).title, '原图问题');
   await change(f, view(f).messages[0].id, 'edit', '明确移除图片', { images: [] });
   assert.equal(f.requests.at(-1).messages.findLast(m => m.role === 'user').content, '明确移除图片');
 });

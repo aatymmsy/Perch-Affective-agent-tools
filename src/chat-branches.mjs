@@ -12,6 +12,15 @@ const tavernState = source => ({ tavernEnd: source.tavernEnd, tavernRecall: sour
 const problem = text => { throw new Error(text); };
 const failed = session => session.status === 'error' || session.status === 'interrupted';
 
+// Only a title derived from the first input follows its selected version.
+// Imported histories and named conversations keep their own titles.
+function followFirstInput(session, previous, current) {
+  if (session.originId || !previous || !current || !realUser(previous) || previous.content === current.content) return;
+  const title = message => contentText(message.content).slice(0, 32) || '图片交流';
+  if (session.title === title(previous) || (session.title === '图片交流' && Array.isArray(previous.content)))
+    session.title = title(current);
+}
+
 // Retry belongs to the branch that failed. A new variant must neither run a
 // pending task nor discard the original branch's ability to resume it.
 function branchState(session) {
@@ -117,9 +126,9 @@ export class ChatBranches {
     if (rows[index + 1] && internalUser(rows[index + 1].message) && /^上条回复因输出长度/.test(contentText(rows[index + 1].message.content))) return null;
     return tavern || rows.slice(0, index).some(row => turnUser(row.message)) ? 'regenerate' : null;
   }
-  view(session) {
+  view(session, state = this.store.get('session', session)) {
     const head = this.head(session), rows = this.records(session, head), groups = new Map();
-    const state = this.store.get('session', session), diary = diaryStart(rows, state);
+    const diary = diaryStart(rows, state);
     const nodes = new Map(this.db.prepare('SELECT id,group_id,rowid AS ordinal FROM chat_nodes WHERE session=?').all(session).map(row => [row.id, { groupId: row.group_id, ordinal: Number(row.ordinal) }]));
     const branches = this.db.prepare('SELECT id,json FROM chat_branches WHERE session=? ORDER BY rowid').all(session).map(row => ({ id: row.id, ...JSON.parse(row.json) }));
     for (const branch of branches.sort((a, b) => a.updatedAt - b.updatedAt)) for (const key of branch.nodeIds) {
@@ -235,6 +244,7 @@ export class ChatBranches {
           const reply = additions.findLast(row => row.message.role === 'assistant' && contentText(row.message.content).trim());
           if (!reply) problem('没有完整的新回复，原分支已保留');
           if (options.action === 'regenerate') reply.groupId = target.groupId;
+          if (changed && index === 0) followFirstInput(stage.session, target.message, changed.message);
           const branchId = randomUUID();
           for (const row of additions) this.addNode(session, row);
           this.writeBranch(session, head.branchId, { ...base, ...branchState(live) });
@@ -267,9 +277,11 @@ export class ChatBranches {
       this.writeBranch(session, version.branchId, branch);
       this.db.prepare('UPDATE chat_heads SET branch_id=?,revision=revision+1 WHERE session=?').run(version.branchId, session);
       const selected = { ...readySession(live), ...(live.tavernIdentity ? tavernState(branch) : {}), ...branch.retry };
+      const next = this.view(session, selected);
+      if (message === view.messages[0]) followFirstInput(selected, message, next.messages[0]);
       this.store.put('session', selected);
       rememberTavernEnd(this.store, selected);
-      return { ...this.view(session), messageId: version.id };
+      return { ...next, messageId: version.id };
     });
   }
   has(session) { return Boolean(this.db.prepare('SELECT 1 FROM chat_branches WHERE session=? AND parent_id IS NOT NULL LIMIT 1').get(session)); }

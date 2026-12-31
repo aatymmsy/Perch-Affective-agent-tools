@@ -3,6 +3,9 @@ test('conversation starter preserves drafts, history and responsive layout', asy
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto('/');
   await expect(page.locator('#slot-select option')).not.toHaveCount(0);
+  await expect(page.locator('#workspace-sidebar')).toBeHidden();
+  const newSession=page.locator('#header-new-session');
+  await expect(newSession).toBeEnabled();
   await page.locator('#chat-input').fill('这段草稿保留');
   await page.locator('#image-file').setInputFiles('public/icon-256.png');
   await expect(page.locator('#image-preview img')).toHaveCount(1);
@@ -10,6 +13,7 @@ test('conversation starter preserves drafts, history and responsive layout', asy
   const diary=page.getByRole('button',{name:'结合日记开场',exact:true});
   for (const width of [1280,760,620]) {
     await page.setViewportSize({width,height:900});
+    await expect(newSession.locator('svg')).toBeVisible();
     const boxes = [];
     for (const button of [starter,diary,page.locator('#send')]) {
       await expect(button).toBeVisible();
@@ -36,8 +40,11 @@ test('conversation starter preserves drafts, history and responsive layout', asy
   const thought=page.locator('.assistant .mj-reading-parenthetical');
   await expect(thought).toHaveText('窗外的雨好像停了。');
   await expect(page.locator('.assistant .message-content')).not.toContainText('*',{useInnerText:true});
+  await page.locator('#sidebar-toggle').click();
+  await expect(page.locator('#workspace-sidebar')).toBeVisible();
   await page.reload();
   await expect(page.locator('.message.assistant')).toHaveCount(1);
+  await expect(page.locator('#workspace-sidebar')).toBeHidden();
   await expect(page.locator('#first-speak')).toBeDisabled();
   await expect(page.locator('#send')).toBeEnabled();
   await page.locator('#chat-input').fill('');
@@ -45,5 +52,10 @@ test('conversation starter preserves drafts, history and responsive layout', asy
   await expect(page.locator('.message.assistant')).toHaveCount(2);
   await expect(page.locator('#first-speak')).toBeDisabled();
   await expect(page.locator('#opening-choices')).toBeHidden();
+  await newSession.click();
+  await expect(page.locator('#opening-choices')).toBeVisible();
+  await expect(page.locator('#messages .message')).toHaveCount(0);
+  await expect(page.locator('#chat-input')).toBeFocused();
+  await expect(page.locator('#workspace-sidebar')).toBeHidden();
   expect(errors).toEqual([]);
 });

@@ -18,12 +18,15 @@ test('桌面双开场保留草稿，参考图仅在选中的下一次普通发�
     calls.push(structuredClone(messages));
     return response || { message: { content: '模拟回答' + calls.length }, finish: 'stop', usage: {} };
   } });
-  t.after(async () => { await app.close(); rmSync(root, { recursive: true, force: true }); });
+  let browser;
+  t.after(async () => {
+    try { await browser?.close(); }
+    finally { await app.close(); rmSync(root, { recursive: true, force: true }); }
+  });
   saveUserPersona(app.store, { description:'喜欢散步的旅客', image });
   const references = index => calls[index].flatMap(m => Array.isArray(m.content)
     ? m.content.filter(p => p.type === 'image_url').map(p => p.image_url.url) : []);
-  const browser = await chromium.launch({ headless: true });
-  t.after(() => browser.close());
+  browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   page.setDefaultTimeout(8000);
   page.on('pageerror', error => errors.push(error.message));
@@ -84,7 +87,7 @@ test('桌面双开场保留草稿，参考图仅在选中的下一次普通发�
   assert.deepEqual(references(2), []);
   assert.match(JSON.stringify(calls[2]), /喜欢散步的旅客/);
   await refs.click();
-  await page.click('#new-session');
+  await page.click('#header-new-session');
   await page.click('#first-speak');
   await ready(4);
   assert.equal(runs[3].firstSpeak, true);
@@ -110,7 +113,7 @@ test('桌面双开场保留草稿，参考图仅在选中的下一次普通发�
   ]) {
     response = { message, finish, usage:{} };
     const before = calls.length;
-    await page.click('#new-session');
+    await page.click('#header-new-session');
     await page.click(mode === 'diary' ? '#first-speak-diary' : '#first-speak');
     const check = async () => {
       await page.locator('#messages .assistant .opening-note').filter({hasText:'本地开场 · ' + source}).waitFor();

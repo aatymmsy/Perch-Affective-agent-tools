@@ -25,6 +25,8 @@
     <symbol id="icon-panel" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="M9 4v16m5-11 3 3-3 3"/></symbol>
     <symbol id="icon-panel-close" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="M9 4v16m8-11-3 3 3 3"/></symbol>
     <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="icon-new-chat" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-5 3V6a2 2 0 0 1 2-2Z"/><path d="M9 11h6m-3-3v6"/></symbol>
+    <symbol id="icon-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 6-2 6-2 8h16c0-2-2-2-2-8ZM10 20a2.5 2.5 0 0 0 4 0M12 2v1"/></symbol>
     <symbol id="icon-diary" viewBox="0 0 24 24"><path d="M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4Zm0 13a2 2 0 0 1 2-2h12M9 8h6"/></symbol>
     <symbol id="icon-memory" viewBox="0 0 24 24"><path d="M9 3h10v13l-5-3-5 3V3ZM5 7v13h12"/></symbol>
     <symbol id="icon-usage" viewBox="0 0 24 24"><path d="M4 4v16h16M8 15v1m4-5v5m4-9v9"/></symbol>
@@ -37,7 +39,7 @@
     <symbol id="icon-sync" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5M5 9a7 7 0 0 1 12-3l3 4M4 14l3 4a7 7 0 0 0 12-3"/></symbol>
     <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   </svg>
-  <aside class="sidebar" id="workspace-sidebar" aria-label="存档与会话">
+  <aside class="sidebar" id="workspace-sidebar" aria-label="存档与会话" hidden>
     <div class="brand">
       <span class="brand-mark">栖</span><span class="brand-label">本地会话</span>
       <button id="sidebar-close" class="icon" type="button" aria-controls="workspace-sidebar" aria-label="收起会话栏" title="收起侧栏"><svg class="ui-icon" aria-hidden="true"><use href="#icon-panel-close"></use></svg></button>
@@ -72,14 +74,15 @@
   <main>
     <header class="conversation-header">
       <div class="conversation-heading">
-        <button id="sidebar-toggle" class="icon" type="button" aria-label="打开会话栏" title="展开侧栏" hidden aria-controls="workspace-sidebar" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="#icon-panel"></use></svg></button>
+        <button id="sidebar-toggle" class="icon" type="button" aria-label="打开会话栏" title="展开侧栏" aria-controls="workspace-sidebar" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="#icon-panel"></use></svg></button>
         <div class="conversation-heading-text"><h1 id="session-title">会话</h1><p id="session-subtitle">选择存档空间，继续你的对话</p></div>
       </div>
       <div class="header-actions" role="group" aria-label="会话操作">
-        <button id="diary-list" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-diary"></use></svg>日记 <span id="diary-count">0</span></button>
-        <button id="memory-list" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-memory"></use></svg>记忆</button>
+        <button id="header-new-session" type="button" class="icon" title="新建会话" aria-label="新建会话" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-new-chat"></use></svg></button>
+        <button id="diary-list" type="button" title="日记"><svg class="ui-icon" aria-hidden="true"><use href="#icon-diary"></use></svg>日记 <span id="diary-count">0</span></button>
+        <button id="memory-list" type="button" title="记忆"><svg class="ui-icon" aria-hidden="true"><use href="#icon-memory"></use></svg>记忆</button>
         <details id="usage-details">
-          <summary><svg class="ui-icon" aria-hidden="true"><use href="#icon-usage"></use></svg>用量与上下文</summary>
+          <summary title="用量与上下文"><svg class="ui-icon" aria-hidden="true"><use href="#icon-usage"></use></svg>用量与上下文</summary>
           <div class="usage-popover">
             <div class="usage-heading"><h2>输入缓存</h2><small id="prefix-status">新会话后固定前缀</small></div>
             <section class="cache-bar" aria-label="缓存统计">
@@ -115,7 +118,9 @@
         <figure id="welcome-scene" hidden><img alt="带庭院和锦鲤池塘的栖居家园全景" width="864" height="486"><figcaption>栖居家园 · 总览</figcaption></figure>
       </section>
     </div>
-    <div class="composer-area"><div id="artifacts"></div><section id="approval-panel" class="approval-panel" aria-label="待确认操作" aria-live="polite" hidden></section><section id="question-panel" class="question-panel" aria-label="补充信息" hidden></section><div class="status-line"><span id="status" role="status">准备就绪</span><button id="retry" hidden>重试未完成任务</button><button id="stop" hidden>停止</button></div><form id="chat-form"><div id="image-preview" class="image-preview"></div><input type="file" id="image-file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden><textarea id="chat-input" rows="2" placeholder="输入消息，或交给我一项工作" aria-label="消息"></textarea><div class="composer-footer"><button type="button" id="attach-image"><svg class="ui-icon" aria-hidden="true"><use href="#icon-image"></use></svg>图片</button><select id="run-mode" aria-label="下一次发送方式" aria-describedby="run-mode-hint"><option value="auto">自动</option><option value="full" hidden>完整开场</option><option value="work">工作模式</option></select><select id="permission-select" aria-label="操作权限" aria-describedby="permission-label"><option value="ask">操作前询问</option><option value="full">完全访问</option><option value="workspace">仅工作目录</option></select>
+    <div class="composer-area"><div id="artifacts"></div><section id="approval-panel" class="approval-panel" aria-label="待确认操作" aria-live="polite" hidden></section><section id="question-panel" class="question-panel" aria-label="补充信息" hidden></section><div class="status-line"><span id="status" role="status">准备就绪</span><button id="retry" hidden>重试未完成任务</button><button id="stop" hidden>停止</button>
+      <button id="reply-notifications" type="button" aria-label="回复通知" aria-pressed="false" title="开启系统回复通知"><svg class="ui-icon" aria-hidden="true"><use href="#icon-bell"></use><path class="bell-off" d="M3 3l18 18"/></svg>回复通知</button>
+    </div><form id="chat-form"><div id="image-preview" class="image-preview"></div><input type="file" id="image-file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden><textarea id="chat-input" rows="2" placeholder="输入消息，或交给我一项工作" aria-label="消息"></textarea><div class="composer-footer"><button type="button" id="attach-image"><svg class="ui-icon" aria-hidden="true"><use href="#icon-image"></use></svg>图片</button><select id="run-mode" aria-label="下一次发送方式" aria-describedby="run-mode-hint"><option value="auto">自动</option><option value="full" hidden>完整开场</option><option value="work">工作模式</option></select><select id="permission-select" aria-label="操作权限" aria-describedby="permission-label"><option value="ask">操作前询问</option><option value="full">完全访问</option><option value="workspace">仅工作目录</option></select>
       <div class="composer-actions">
         <div id="opening-choices" role="group" aria-label="让角色先开场" hidden>
           <button type="button" id="first-speak-diary" data-opening-mode="diary" title="让角色从日记里找个话题。没有合适的日记时会即时开场，草稿会保留。"><svg class="ui-icon" aria-hidden="true"><use href="#icon-diary"></use></svg>结合日记开场</button>

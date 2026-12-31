@@ -80,6 +80,7 @@ test('手机主动同步时左栏直接出现同槽会话，筛选、预览和�
   const {page,calls,state}=await fixture(t);
   await page.fill('#chat-input','留在电脑上的草稿');
   state.stamp='0-0';
+  await page.click('#sidebar-toggle');
   await page.click('#sync-button');
   await page.locator('#sync-dialog').waitFor();
   await page.keyboard.press('Escape');
@@ -177,6 +178,7 @@ test('继续聊天前可只读预览，重试后保留旧会话草稿与图片�
   assert.equal(await page.inputValue('#chat-input'),'');
   assert.equal(await page.locator('#image-preview img').count(),0);
   await page.fill('#chat-input','后来的草稿');
+  await page.click('#sidebar-toggle');
   await page.locator('.session-open').filter({hasText:'当前对话'}).click();
   await page.waitForFunction(()=>document.querySelector('#chat-input').value==='原本的文字');
   assert.equal(await page.locator('#image-preview img').count(),1);

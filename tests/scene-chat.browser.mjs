@@ -130,6 +130,7 @@ test('槽位隔离、显式退出、重新载入与附件草稿保留；忙碌�
   await page.locator('[data-chat-mode="chat"]').click(); assert.equal(await page.locator('.scene-frame').count(), 0);
   assert.equal(await page.locator('#chat-input').inputValue(), '保留草稿'); assert.equal(await page.locator('#image-preview img').count(), 1);
   await sceneMode(page).click();
+  await page.click('#sidebar-toggle');
   await page.locator('#slot-select').selectOption('slot-two'); await page.locator('#chat-mode-controls').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('.scene-frame').count(), 0);
   await page.locator('#send').click(); await idle(page);

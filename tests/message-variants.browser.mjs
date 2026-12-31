@@ -128,18 +128,29 @@ test('真实聊天渲染在重新生成和刷新后仅将角色的单星号描�
 
 test('编辑保留原图并从旧输入重生，当前草稿与尚未发送附件不进入修改请求', async t => {
   const {page,harness,session}=await open(t);
+  harness.defer=true;
   await page.locator('#chat-input').fill('还没发出的草稿');
   const png=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=canvas.height=1;return canvas.toDataURL('image/png');});
   await page.locator('#image-file').setInputFiles({name:'draft.png',mimeType:'image/png',buffer:Buffer.from(png.split(',')[1],'base64')});
   await page.locator('#image-preview img').waitFor();
   await action(page,'u1','edit').click(); assert.match(await page.locator('#message-edit-images').textContent(),/1 张/);
   await page.locator('#message-edit-input').fill('一起去河边'); await page.getByRole('button',{name:'保存并重新生成',exact:true}).click();
+  assert.equal(await body(page,'u1').innerText(),'一起去河边');
+  assert.equal(await page.locator('[data-message-id="u1"] img').getAttribute('src'),image);
+  assert.equal(session.messages[0].content[0].text,'一起去南门');
+  assert.equal(await action(page,'u1','edit').isDisabled(),true);
+  harness.resolve();
+  await page.locator('[data-message-id="u1"] .message-version-index').filter({hasText:'2 / 2'}).waitFor();
   await body(page,'u1').filter({hasText:'一起去河边'}).waitFor();
   assert.equal(await page.locator('#chat-input').inputValue(),'还没发出的草稿');
   assert.equal(await page.locator('#image-preview img').count(),1);
   assert.deepEqual(harness.calls.find(call=>call.path.endsWith('/run')).body,{text:'一起去河边',variant:{messageId:'u1',action:'edit',expectedRevision:'revision-1'}});
   assert.equal(session.messages[0].content.find(part=>part.type==='image_url').image_url.url,image);
-  assert.equal(await page.locator('[data-message-id="u1"] .message-version-index').textContent(),'2 / 2');
+  await action(page,'u1','prev').click();
+  await body(page,'u1').filter({hasText:'一起去南门'}).waitFor();
+  await action(page,'u1','next').click();
+  await body(page,'u1').filter({hasText:'一起去河边'}).waitFor();
+  assert.equal(await page.locator('#chat-input').inputValue(),'还没发出的草稿');
 });
 
 test('生成失败保留旧输出和编辑文字，取消返回原编辑按钮；版本冲突不切走正文', async t => {
@@ -147,6 +158,7 @@ test('生成失败保留旧输出和编辑文字，取消返回原编辑按钮�
   await action(page,'u1','edit').click(); await page.locator('#message-edit-input').fill('失败后仍在的修订');
   await page.getByRole('button',{name:'保存并重新生成',exact:true}).click();
   await page.locator('#message-edit-error').filter({hasText:'模拟模型暂时不可用'}).waitFor();
+  assert.equal(await body(page,'u1').textContent(),'一起去南门');
   assert.equal(await page.locator('#message-edit-input').inputValue(),'失败后仍在的修订'); assert.match(await body(page,'a1').textContent(),/南门/);
   await page.getByRole('button',{name:'取消',exact:true}).click(); assert.equal(await action(page,'u1','edit').evaluate(node=>node===document.activeElement),true);
   harness.streamFail=false; await action(page,'a1','regenerate').click(); await page.locator('[data-message-id="a1"] .message-version-index').waitFor();

@@ -11,6 +11,7 @@ import { readUserPersona, saveUserPersona, readRoleImage, saveRoleImage, slotRol
 import { resolvePersona, personaChoices, validatePersonaKey } from './persona.mjs';
 import { Agent, DIARY_REQUEST } from './agent.mjs';
 import { validateOpening } from './chat-opening.mjs';
+import { replyOutcome } from './reply-outcome.mjs';
 import { Approvals } from './approvals.mjs';
 import { completion, usageSummary, listModels } from './provider.mjs';
 import { PROVIDERS, normalizeBaseURL, inferProvider } from './providers.mjs';
@@ -339,7 +340,7 @@ export async function startApp({ root = process.env.PERCH_DATA || process.env.ME
             if (controller.signal.aborted || res.destroyed) return;
             const content = result?.message?.content;
             if (typeof content !== 'string' || !content.trim()) return json(res, 502, { error: '模型没有返回正文' });
-            return json(res, 200, { text: content });
+            return json(res, 200, { text: content, outcome: replyOutcome(result) });
           } catch {
             if (!controller.signal.aborted && !res.destroyed)
               return json(res, 502, { error: '临时消息未取得模型回复，请检查模型设置后重试' });

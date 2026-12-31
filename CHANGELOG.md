@@ -6,7 +6,10 @@
 - Add brief and full manual openings, diary and instant starters, and labeled local suggestions for unavailable starter replies.
 - Send reference pictures on the first turn or on demand. Show response outcomes and context composition.
 - Improve everyday memory extraction and deduplication. Skip refusals and support opting out per turn.
-- Add a collapsible sidebar, independent chat imports and separate controls for local and global world books.
+- Start with the sidebar collapsed and add a New Chat shortcut next to Temporary Chat.
+- Show edited input immediately, keep the draft if regeneration fails and update automatic titles when switching versions.
+- Add optional system notifications for successful replies without exposing conversation text or titles.
+- Add independent chat imports and separate controls for local and global world books.
 - Sync independent spaces, character overrides and compatible diary summaries with paired clients. Preserve conflicts.
 
 ## 0.3.0 — 2026-12-16

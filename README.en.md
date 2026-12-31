@@ -17,7 +17,10 @@ Your model. Your records. Your choice of what the agent may do.
 ## What's new on main (0.4.0)
 
 - Start with your own message using a brief profile or the full preset. Let the character open with a diary detail or a spontaneous topic if you prefer.
-- Single asterisks around a thought give it the same subdued color as a parenthetical aside. The original text stays intact. You can also collapse the conversation sidebar.
+- Single asterisks around a thought give it the same subdued color as a parenthetical aside. The original text stays intact.
+- The sidebar starts collapsed each time you open or reload the window. Use the chat bubble with a plus next to Temporary Chat to start a conversation.
+- Edits appear in the original bubble while the reply generates. Automatic titles follow the selected first message. A failed edit keeps the conversation and your draft.
+- Click the bell above the composer and allow browser notifications to get a system alert for each successful reply in regular and temporary chats. Keep the window open. Notifications hide message text and titles. Click a notification to return to the window or click the bell again to mute alerts.
 - Reference images accompany the first turn by default. Send them again on demand and inspect the context breakdown and response status.
 - Ordinary chat can save up to two memories per turn, including preferences, plans and learning progress. Use “这条别记” to skip extraction for one turn. Detected refusals are excluded.
 - Compatible paired clients can sync independent chat spaces, character overrides and diary summaries. Each side keeps its own summary when their coverage differs and neither includes the other.

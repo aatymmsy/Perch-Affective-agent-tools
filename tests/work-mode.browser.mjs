@@ -83,6 +83,7 @@ async function screenshot(page, name) {
 
 test('显式工作发送、逐轮公开进度、工具默认折叠，最终工作过程可恢复', async t => {
   const { page, fixture } = await open(t); await start(page, fixture);
+  assert.equal(await page.locator('#header-new-session').isDisabled(), true);
   assert.equal(fixture.calls.find(call => call.path.endsWith('/run')).body.work, true);
   assert.equal(await page.locator('#run-mode').isDisabled(), true);
   fixture.emit({ type: 'work_progress', progress: progress(1, 'start', '开始核对项目入口。') });
@@ -100,6 +101,7 @@ test('显式工作发送、逐轮公开进度、工具默认折叠，最终工�
   fixture.emit({ type: 'message', workId: 'w1', workStage: 'final', message: message('assistant', 'a-final', '检查完成：入口和调用关系一致。\n下一步可以补充边界测试。') });
   fixture.emit({ type: 'work_progress', progress: progress(2, 'complete', '检查完成。', { finalMessageId: 'a-final' }) }); fixture.finish();
   await page.locator('#send:not(:disabled)').waitFor();
+  assert.equal(await page.locator('#header-new-session').isEnabled(), true);
   assert.equal(await page.locator('.work-progress').count(), 0);
   const process = page.locator('[data-message-id="a-final"]>.work-process');
   assert.equal(await process.count(), 1); assert.equal(await process.evaluate(node => node.open), false);
@@ -162,6 +164,7 @@ test('过期问题刷新隐藏卡片而保留草稿；工作参数默认值可�
   await page.locator('#chat-input').fill('保留的草稿'); fixture.answerFailure = 409; fixture.session.pendingQuestion = null;
   await page.getByRole('button', { name: '跳过，继续', exact: true }).click(); await page.locator('#toast').filter({ hasText: '问题已经过期' }).waitFor();
   assert.equal(await page.locator('#question-panel').isHidden(), true); assert.equal(await page.locator('#chat-input').inputValue(), '保留的草稿');
+  await page.click('#sidebar-toggle');
   await page.locator('#settings-button').click(); await page.locator('#settings-dialog[open]').waitFor();
   assert.equal(await page.locator('[name="workMaxTokens"]').inputValue(), '32768'); assert.equal(await page.locator('[name="maxTokens"]').inputValue(), '4096');
   await page.locator('[name="workMaxTokens"]').fill('49152'); await page.getByRole('button', { name: '保存配置', exact: true }).click();

@@ -17,13 +17,16 @@ test('桌面手动首句默认精简，拒答原样显示，重抽沿用原话�
     calls.push(structuredClone(messages));
     return { message: { content: replies[calls.length - 1] }, finish: 'stop', usage: {} };
   } });
-  t.after(async () => { await app.close(); rmSync(root, { recursive: true, force: true }); });
+  let browser;
+  t.after(async () => {
+    try { await browser?.close(); }
+    finally { await app.close(); rmSync(root, { recursive: true, force: true }); }
+  });
   const preset = saveTavernPreset(app.store, 'manual', { name: '手动开场测试', prompts: [
     { identifier: 'main', content: '完整背景测试文本' }, { identifier: 'chatHistory' }
   ] });
   selectTavernPreset(app.store, app.store.list('slot')[0].id, preset.id);
-  const browser = await chromium.launch({ headless: true });
-  t.after(() => browser.close());
+  browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   page.setDefaultTimeout(8000);
   page.on('pageerror', error => errors.push(error.message));
@@ -68,7 +71,7 @@ test('桌面手动首句默认精简，拒答原样显示，重抽沿用原话�
   assert.match(JSON.stringify(calls[2]), /完整背景测试文本/);
   assert.match(JSON.stringify(calls[2]), /盯——/);
   assert.doesNotMatch(await outcome.textContent(), /手动开场/);
-  await page.click('#new-session');
+  await page.click('#header-new-session');
   await page.locator('#first-speak:enabled').waitFor();
   await mode.selectOption({ label: '完整开场' });
   await input.fill('早上好');

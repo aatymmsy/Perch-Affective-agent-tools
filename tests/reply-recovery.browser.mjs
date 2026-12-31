@@ -17,9 +17,12 @@ test('普通会话只在开场可先说话，留空发送与 Enter 续写同一�
     if (fail) throw Error('模拟续写中断');
     return { message: { content: '故事第' + requests.length + '段。' }, finish: 'stop', usage: {} };
   } });
-  t.after(async () => { await app.close(); rmSync(root, {recursive: true, force: true}); });
-  const browser = await chromium.launch({headless: true});
-  t.after(() => browser.close());
+  let browser;
+  t.after(async () => {
+    try { await browser?.close(); }
+    finally { await app.close(); rmSync(root, { recursive: true, force: true }); }
+  });
+  browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({viewport: {width: 1150, height: 775}});
   page.on('pageerror', error => errors.push(error.message));
   page.setDefaultTimeout(6500);
@@ -70,7 +73,7 @@ test('普通会话只在开场可先说话，留空发送与 Enter 续写同一�
   assert.equal(await page.locator('#messages .message.user').count(), 1);
   assert.equal(requests[5].messages.at(-1).content, '门后面是什么？');
   assert.equal(app.store.list('session').length, 1);
-  await page.click('#new-session');
+  await page.click('#header-new-session');
   await page.locator('#first-speak:enabled').waitFor();
   assert.equal(requests.length, 6);
   assert.deepEqual(errors, []);
@@ -85,9 +88,12 @@ test('真实桌面请求失败后可编辑、切回、直接重新回复、重�
     if (reject) throw new Error('模拟连接中断');
     return {message:{content:'第' + requests.length + '次请求成功'},finish:'stop',usage:{}};
   }});
-  t.after(async () => { await app.close(); rmSync(root,{recursive:true,force:true}); });
-  const browser = await chromium.launch({headless:true});
-  t.after(()=>browser.close());
+  let browser;
+  t.after(async () => {
+    try { await browser?.close(); }
+    finally { await app.close(); rmSync(root, { recursive: true, force: true }); }
+  });
+  browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({viewport:{width:1150,height:775}});
   page.on('pageerror',error=>errors.push(error.message));
   page.setDefaultTimeout(4500);

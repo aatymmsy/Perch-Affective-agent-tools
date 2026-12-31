@@ -11,6 +11,9 @@ const publicRoot = new URL('../public/', import.meta.url);
 const files = new Set(['/style.css', '/reading-style.css', '/appearance.css', '/appearance.js', '/dialogue-reading.js']);
 let server, browser, origin;
 const fixtureScript = `<script>
+// This isolated shell omits app.js. Show the sidebar to exercise its appearance controls.
+document.getElementById('workspace-sidebar').hidden=false;
+document.getElementById('sidebar-toggle').hidden=true;
 const messages=document.getElementById('messages');messages.replaceChildren();
 function row(role,text){const box=document.createElement('article');box.className='message '+role;const body=document.createElement('div');body.className='message-content';body.textContent=text;box.append(body);messages.append(box);return body;}
 row('user','请一起看看今日的安排。');const body=row('assistant','“我们从这里开始。”（她轻轻点头(看向清单)）\\n已完成目录检查，正在整理下一步。');

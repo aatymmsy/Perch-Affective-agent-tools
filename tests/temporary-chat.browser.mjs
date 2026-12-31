@@ -15,13 +15,17 @@ test('desktop temporary dialogue is isolated, starts fresh, retries and cancels'
   const prefix = 'meiju-temp-chat-test-';
   const root = mkdtempSync(join(tmpdir(), prefix));
   const seen = [];
+  const editGate = Promise.withResolvers();
   let cancelled = false, releaseStarted;
   const started = new Promise(resolve => { releaseStarted = resolve; });
   const app = await startApp({ root, port: 0, syncPort: 0, callModel: async (_profile, _key, messages, tools, signal) => {
     assert.equal(tools, undefined);
     seen.push(structuredClone(messages));
     const last = messages.at(-1).content;
-    if (['重试测试', '重新输入测试'].includes(last) && seen.filter(rows => rows.at(-1).content === last).length === 1) throw new Error('fixture failed');
+    if (['重试测试', '重新输入测试'].includes(last) && seen.filter(rows => rows.at(-1).content === last).length === 1) {
+      if (last === '重新输入测试') await editGate.promise;
+      throw new Error('fixture failed');
+    }
     if (last === '等待取消') {
       releaseStarted();
       await new Promise(resolve => signal.addEventListener('abort', () => { cancelled = true; resolve(); }, { once: true }));
@@ -55,7 +59,12 @@ test('desktop temporary dialogue is isolated, starts fresh, retries and cancels'
   const snapshot = JSON.stringify(app.store.list('session'));
   const slotSnapshot = JSON.stringify(app.store.list('slot'));
   const page = await browser.newPage({ viewport: { width: 1150, height: 820 } });
+  const openSidebar = async () => {
+    await page.waitForFunction(() => document.querySelector('#slot-select').value);
+    if (await page.isVisible('#sidebar-toggle')) await page.click('#sidebar-toggle');
+  };
   await page.goto(app.url);
+  await openSidebar();
   await page.locator('#sessions').getByText(main.title, { exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#prefix-status').textContent.startsWith('当前前缀'));
   const entry = page.getByRole('button', { name: '临时对话', exact: true });
@@ -182,18 +191,28 @@ test('desktop temporary dialogue is isolated, starts fresh, retries and cancels'
   assert.equal(await editInput.inputValue(), '用新角色聊钟楼');
   await editInput.fill('重新输入测试');
   await edit.getByRole('button', { name: '保存并重新生成' }).click();
+  const firstText = firstInput.locator('.temporary-chat-message');
+  try {
+    assert.equal(await edit.isVisible(), false);
+    assert.equal(await firstText.innerText(), '重新输入测试');
+    assert.equal(await firstInput.getByRole('button', { name: '编辑这条输入' }).isDisabled(), true);
+  } finally { editGate.resolve(); }
   await edit.getByText('临时消息未取得模型回复，请检查模型设置后重试').waitFor();
+  assert.equal(await firstText.textContent(), '用新角色聊钟楼');
   assert.equal(await editInput.inputValue(), '重新输入测试');
   await edit.getByRole('button', { name: '保存并重新生成' }).click();
   await firstInput.getByText('2 / 2', { exact: true }).waitFor();
+  assert.equal(await firstText.innerText(), '重新输入测试');
   assert.equal(await edit.isVisible(), false);
   assert.equal(await input.inputValue(), '编辑与重抽时保留的草稿');
   assert.equal(seen.at(-1).at(-1).content, '重新输入测试');
   await firstInput.getByRole('button', { name: '上一版' }).click();
+  assert.equal(await firstText.innerText(), '用新角色聊钟楼');
   await firstReply.getByText('2 / 2', { exact: true }).waitFor();
   await firstReply.getByRole('button', { name: '上一版' }).click();
   await dialog.getByText('开始双方自愿的虚构成人亲密互动', { exact: true }).waitFor();
   await firstInput.getByRole('button', { name: '下一版' }).click();
+  assert.equal(await firstText.innerText(), '重新输入测试');
   await input.fill('沿修改后的输入继续');
   await send.click();
   await dialog.locator('[data-role="assistant"]').nth(1).waitFor();
@@ -214,6 +233,7 @@ test('desktop temporary dialogue is isolated, starts fresh, retries and cancels'
   app.store.put('session', legacy);
   await page.setViewportSize({ width: 1150, height: 820 });
   await page.reload();
+  await openSidebar();
   await page.locator('#sessions').getByText('旧会话', { exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#prefix-status').textContent.startsWith('当前前缀'));
   await entry.click();

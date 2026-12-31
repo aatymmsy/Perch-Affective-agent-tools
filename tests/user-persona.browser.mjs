@@ -49,6 +49,7 @@ test('电脑全局预设、用户文字和参考图跨槽位、重启服务保�
     assert.equal(calls.length, n);
   };
   await page.goto(app.url);
+  await page.click('#sidebar-toggle');
   await page.click('#tavern-presets');
   const modal = page.locator('dialog.mj-tavern[open]');
   await modal.locator('select').first().selectOption('demo');
@@ -84,6 +85,7 @@ test('电脑全局预设、用户文字和参考图跨槽位、重启服务保�
   app = await start();
   await launch();
   await page.goto(app.url);
+  await page.click('#sidebar-toggle');
   await page.waitForFunction(() => document.querySelector('#tavern-preset-name').textContent === '林间');
   assert.equal(await page.inputValue('#slot-select'),home.id);
   await open();
@@ -144,6 +146,7 @@ test('电脑通用导入可直接打开 UTF-16 聊天 JSON，长人设保存后�
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(app.url);
+  await page.click('#sidebar-toggle');
   await page.locator('#slot-select option').first().waitFor({state:'attached'});
   const source={character:{name:'雨天',description:'喜欢旅行'},messages:[
     {role:'user',content:'出发了吗？'},{role:'assistant',content:'下一站去看花。'}
@@ -197,6 +200,7 @@ test('人设覆盖后，世界书窗口中同名的局部书与全局书各自�
   page.on('pageerror',e=>errors.push(e.message));
   const open=async()=>{
     await page.goto(app.url);
+    await page.click('#sidebar-toggle');
     await page.selectOption('#slot-select',slot.id);
     await page.click('#world-info-button');
     await page.locator('#world-info-dialog[open] input[data-local-book=embedded]:enabled').waitFor();
